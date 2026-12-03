@@ -827,6 +827,12 @@ function bindRefActions(container, data) {
     const tree = data.worktrees[Number(element.dataset.treeCleanup)];
     element.onclick = () => confirmWorktreeCleanup(tree, element);
   });
+  container.querySelectorAll('[data-worktree-card]').forEach(card => {
+    card.addEventListener('click', event => {
+      if (event.target.closest('button, a, input, select, textarea')) return;
+      selectWorkspace(Number(card.dataset.worktreeCard), true);
+    });
+  });
 }
 
 function setNotice(message, error = false) {
@@ -1180,7 +1186,7 @@ async function start() {
     }
     try {
   await rpc('ui/initialize', {
-        appInfo: { name: 'worktree-overview', version: '0.9.12' },
+        appInfo: { name: 'worktree-overview', version: '0.9.13' },
         appCapabilities: {}, protocolVersion: '2026-01-26'
       });
       transport = 'standard';

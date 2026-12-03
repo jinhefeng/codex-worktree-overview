@@ -114,7 +114,7 @@ small { font-size: 11px; }
 .workspace-summary-branch { flex: 1 1 auto; max-width: 37ch; }
 .workspace-summary-status { flex: none; margin-inline-start: 3px; }
 .worktrees { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 7px; margin-top: 7px; }
-.tree { min-width: 0; padding: 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); display: grid; gap: 5px; }
+.tree { min-width: 0; padding: 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); display: grid; gap: 5px; cursor: pointer; }
 .tree.selected-worktree { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tree.current-workspace { border-color: var(--current-worktree); background: var(--current-worktree-bg); box-shadow: inset 3px 0 0 var(--current-worktree); }
 .tree.current-workspace:hover { background: var(--current-worktree-hover); }
