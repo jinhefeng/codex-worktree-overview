@@ -1,12 +1,13 @@
 import { createInterface } from 'node:readline';
 import { relative, isAbsolute } from 'node:path';
-import { snapshot, commitFiles, mergeEvidence } from './repository.mjs';
+import { snapshot, commitFiles, mergeEvidence, removeWorktree } from './repository.mjs';
 import { hostThreadId, hostProjectId, hostDirectory, currentThread, listChats } from './chats.mjs';
 import { panelHtml } from './panel.mjs';
 
 const uri = 'ui://worktree-overview/panel.html';
 const mimeType = 'text/html;profile=mcp-app';
 const directoryInput = { type: 'string', minLength: 1, maxLength: 4096 };
+const worktreePathInput = { type: 'string', minLength: 1, maxLength: 4096 };
 const resource = { uri, name: 'Worktree Overview / 工作区总览', mimeType };
 const tools = [
   {
@@ -44,6 +45,18 @@ const tools = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'remove_worktree', title: 'Remove worktree',
+    description: 'Remove one clean, non-primary, non-current local worktree after explicit confirmation in the Worktree Overview panel. Preserve its branch.',
+    inputSchema: {
+      type: 'object',
+      properties: { directory: directoryInput, path: worktreePathInput },
+      required: ['directory', 'path'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     _meta: { ui: { visibility: ['app'] } }
   }
 ];
@@ -141,6 +154,14 @@ async function call(name, args, meta) {
     ]);
     return result({ ...files, merges });
   }
+  if (name === 'remove_worktree') {
+    const fromHost = threadId ? context.get(threadId) || await currentThread(threadId) : null;
+    if (typeof args.directory !== 'string' || args.directory.length > 4096 ||
+        typeof args.path !== 'string' || args.path.length > 4096) {
+      throw new Error('工作区路径无效。');
+    }
+    return result(await removeWorktree(args.directory, args.path, fromHost?.cwd || hostDirectory(meta) || ''));
+  }
   throw new Error('未知工具。');
 }
 
@@ -152,7 +173,7 @@ async function dispatch(message) {
         protocolVersion: ['2025-03-26', '2025-06-18', '2025-11-25'].includes(params.protocolVersion)
           ? params.protocolVersion : '2025-11-25',
         capabilities: { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/ui': {} } },
-        serverInfo: { name: 'worktree-overview', title: 'Worktree Overview', version: '0.9.11' }
+        serverInfo: { name: 'worktree-overview', title: 'Worktree Overview', version: '0.9.12' }
       };
     case 'ping': return {};
     case 'tools/list': return { tools };

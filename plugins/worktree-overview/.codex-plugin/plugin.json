@@ -1,6 +1,6 @@
 {
   "name": "worktree-overview",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "description": "A Codex desktop plugin for visualizing local Git commits, branches, worktrees, and linked chats.",
   "mcpServers": "./.mcp.json",
   "interface": {
@@ -9,7 +9,7 @@
     "longDescription": "A Codex desktop plugin for a local commit graph, Git activity, and Codex chat-linked worktrees. / Codex 桌面插件：查看本机提交图、Git 操作记录与关联会话的工作区。",
     "developerName": "Local Worktree Tools",
     "category": "Developer Tools",
-    "capabilities": ["Interactive", "Read"],
+    "capabilities": ["Interactive", "Read", "Write"],
     "brandColor": "#171A20",
     "composerIcon": "./assets/worktree.png",
     "logo": "./assets/worktree.png"

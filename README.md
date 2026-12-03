@@ -14,7 +14,9 @@
 
 - Explore local branches, remote-tracking branches, and commit relationships in one graph, with `main` as the default main line.
 - See each worktree beside its branch and HEAD commit, with the workspace for the current chat highlighted.
-- Open a worktree card to inspect changed files, its HEAD commit, and linked Codex chats; jump from the card to its place in the graph.
+- Keep all worktree cards available while browsing a single branch; select a card or graph marker to switch the plugin's graph view to that worktree's branch.
+- Open a worktree card to inspect changed files, its HEAD commit, and linked Codex chats.
+- Remove a clean worktree from its card after reviewing a confirmation dialog. The primary worktree, current-chat worktree, locked worktrees, and worktrees with changes cannot be removed. The branch is preserved.
 - Inspect merge direction and available local reflog records for branch switches, rebases, and main-line updates.
 - The UI follows Codex’s language setting and currently includes Chinese and English. Additional languages can be added as separate locale catalogs.
 
@@ -44,7 +46,8 @@ Open the plugin panel from a Codex chat in a local project. The plugin uses the 
 
 ### Data and limitations
 
-- The plugin reads local Git state, commits, and available reflog entries. It does not create branches, switch worktrees, or modify repository files.
+- The plugin reads local Git state, commits, and available reflog entries. Selecting a worktree changes only the plugin's graph view; it does not run `git switch` or change the Codex chat directory.
+- The optional cleanup action runs `git worktree remove` only after explicit confirmation and only for a clean, unlocked worktree that is neither primary nor used by the current chat. It removes the whole worktree directory, including ignored files, and its Git registration; it keeps the branch and commits.
 - It uses the local Codex App Server to read titles and directories of non-archived chats, so it can associate chats with worktrees.
 - Reflog entries can expire, be cleaned up, or be absent in a fresh clone. In those cases, activity history may be incomplete while current Git state remains available.
 - Merge status is based on Git commit ancestry. Equivalent changes introduced by squash or rebase may still appear as not merged.
@@ -66,7 +69,9 @@ codex plugin marketplace remove local-worktree-tools
 
 - 在同一张图中查看本地分支、远端跟踪分支和提交关系，默认以 `main` 为主线。
 - 将工作区标记放在对应提交和分支旁，并突出显示当前会话的工作区。
-- 展开工作区卡片查看改动文件、HEAD 提交和关联的 Codex 会话；可以从卡片定位到提交图。
+- 查看单个分支时仍保留全部工作区卡片；选择卡片或图中的工作区标记，可将插件提交图切换到该工作区的分支。
+- 展开工作区卡片查看改动文件、HEAD 提交和关联的 Codex 会话。
+- 可以从卡片清理工作区：确认后移除整个目录和 Git worktree 注册信息，并保留分支。主工作区、当前聊天工作区、已锁定或有未提交改动的工作区不可清理。
 - 查看 Git 合并方向，以及本机 reflog 中可读取的分支切换、变基和主线更新记录。
 - 界面跟随 Codex 语言设置，提供中文和英文；其他语言可通过独立语言目录扩展。
 
@@ -96,7 +101,8 @@ enabled = true
 
 ### 数据与限制
 
-- 插件以只读方式读取本机 Git 状态、提交和可读取的 reflog；不会创建分支、切换 worktree 或修改仓库文件。
+- 选择工作区只切换插件中的提交图视图，不会执行 `git switch`，也不会修改 Codex 聊天目录。
+- 清理功能会在明确确认后运行 `git worktree remove`，仅适用于干净、未锁定且既非主工作区也非当前聊天工作区的 worktree。它会删除整个 worktree 目录（包括被忽略的文件）和 Git 注册信息，但保留分支与提交。
 - 插件通过 Codex 本机 App Server 读取未归档会话的标题和目录，用于把聊天关联到 worktree。
 - Git reflog 可能过期、被清理，或在新克隆中不存在；此时历史操作记录可能不完整，但当前 Git 状态仍可查看。
 - 合并状态依据 Git 提交祖先关系判断。Squash 或 rebase 后的等价改动可能仍显示为未并入。

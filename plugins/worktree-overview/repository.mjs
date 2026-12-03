@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute } from 'node:path';
+import { basename, isAbsolute, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -43,6 +43,48 @@ export async function repositoryRoot(input) {
   } catch {
     throw new Error('这个目录无法读取为 Git 工作区。请检查路径和访问权限。');
   }
+}
+
+export async function removeWorktree(directory, targetPath, activeDirectory = '') {
+  if (typeof targetPath !== 'string' || !isAbsolute(targetPath)) throw new Error('工作区路径无效。');
+  const repository = await repositoryRoot(directory);
+  const target = resolve(targetPath);
+  const registered = repository.worktrees.find(tree => resolve(tree.path) === target);
+  if (!registered) throw new Error('这个工作区不属于当前仓库，未执行清理。');
+  if (registered.missing) throw new Error('此工作区目录已不存在；未清理 Git 元数据。');
+  if (registered.locked) throw new Error('工作区已锁定，无法清理。');
+
+  let realTarget;
+  try {
+    realTarget = await realpath(registered.path);
+  } catch {
+    throw new Error('工作区目录不可用，未执行清理。');
+  }
+  if (resolve(realTarget) !== target) throw new Error('工作区路径已变化，未执行清理。');
+  if (realTarget === repository.root) throw new Error('不能清理主工作区。');
+  const activeRoot = await worktreeRoot(activeDirectory);
+  if (activeRoot && activeRoot === realTarget) throw new Error('当前聊天正在使用此工作区。');
+
+  let common;
+  try {
+    common = await git(realTarget, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    common = await realpath(common.replace(/\n$/, ''));
+  } catch {
+    throw new Error('无法重新验证工作区归属，未执行清理。');
+  }
+  if (common !== repository.common) throw new Error('工作区不再属于当前仓库，未执行清理。');
+
+  const changes = await git(realTarget, [
+    'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none'
+  ]);
+  if (changes) throw new Error('工作区包含未提交改动，未执行清理。');
+
+  try {
+    await git(repository.root, ['worktree', 'remove', '--', realTarget]);
+  } catch {
+    throw new Error('Git 拒绝清理此工作区。请检查目录是否包含忽略文件或其他内容。');
+  }
+  return { removedPath: realTarget, branch: registered.branch || '', branchPreserved: true };
 }
 
 function parseWorktrees(output) {

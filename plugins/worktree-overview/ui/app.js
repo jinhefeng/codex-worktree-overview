@@ -220,9 +220,11 @@ function compactWorkspace(tree) {
 }
 
 function worktreeRows(data, byHash) {
-  const rows = worktreesForView(data);
+  // Keep every worktree selectable while the commit graph is filtered to one branch.
+  const rows = data.worktrees.map((tree, index) => ({ tree, index }));
   return rows.map(({ tree, index }) => {
     const node = byHash.get(tree.head);
+    const selected = state.locatedTreePath === tree.path;
     const title = tree.branch || (tree.head ? i18n.text('Detached HEAD') + ' · ' + (node?.short || shortHash(tree.head)) : i18n.text('暂无提交'));
     const changeText = tree.changes ? (tree.changes.total ? i18n.format('count.fileChanges', { count: tree.changes.total }) : i18n.text('工作区干净')) : i18n.text('工作区不可用');
     const type = tree.active ? '当前聊天' : tree.primary ? '主工作区' : tree.locked ? '已锁定' : '';
@@ -233,20 +235,41 @@ function worktreeRows(data, byHash) {
         escapeHtml(chatName(sessions[0].name)) + '</span>' +
         (sessions.length > 1 ? '<span class="tree-chat-more">+' + (sessions.length - 1) + '</span>' : '')
       : '<span class="tree-chat-empty">' + i18n.text(data.chatsAvailable === false ? '会话索引不可用' : '暂无关联会话') + '</span>';
-    return '<article class="tree' + (tree.active ? ' current-workspace' : '') + '" data-worktree-card="' + index + '" tabindex="-1"' +
+    return '<article class="tree' + (tree.active ? ' current-workspace' : '') + (selected ? ' selected-worktree' : '') + '" data-worktree-card="' + index + '" tabindex="-1"' +
       ' title="' + escapeHtml(tree.path + (sessionTitle ? ' · ' + sessionTitle : '')) + '">' +
       '<div class="tree-head"><span class="tree-symbol" style="--marker:' + (node?.color || colors[index % colors.length]) +
       '">' + icon('folder') + '</span><span class="truncate">' + escapeHtml(tree.name) + '</span>' + (type ? '<small class="pill">' + type + '</small>' : '') +
+      (selected ? '<small class="pill selected-pill">' + i18n.text('正在查看') + '</small>' : '') +
       '</div><div class="tree-meta mono truncate">' + escapeHtml(title) + '</div>' +
       '<div class="tree-chat" title="' + escapeHtml(sessionTitle || (data.chatsAvailable === false ? i18n.text('会话索引不可用') : i18n.text('暂无关联会话'))) + '">' + sessionLabel + '</div>' +
       '<div class="tree-state"><span class="' + (tree.changes?.total ? 'dirty' : tree.changes ? 'clean' : '') + '">' + changeText + '</span>' +
       divergenceMarkup(tree) + '</div><div class="tree-actions"><button class="btn" type="button" data-tree-detail="' + index + '">详情</button>' +
-      '<button class="btn" type="button" data-tree-locate="' + index + '">在图中定位</button></div></article>';
+      '<button class="btn" type="button" data-tree-select="' + index + '" aria-pressed="' + selected + '">' + i18n.text('查看此工作区') + '</button>' +
+      cleanupButton(tree, index) + '</div></article>';
   }).join('');
+}
+
+function cleanupBlockedReason(tree) {
+  if (tree.primary) return '不能清理主工作区。';
+  if (tree.active) return '当前聊天正在使用此工作区。';
+  if (tree.locked) return '工作区已锁定，无法清理。';
+  if (!tree.changes) return '无法确认工作区是否干净。';
+  if (tree.changes.total) return '请先处理未提交改动，再清理工作区。';
+  return '';
+}
+
+function cleanupButton(tree, index) {
+  const reason = cleanupBlockedReason(tree);
+  const label = i18n.text('清理');
+  return '<button class="btn destructive" type="button" data-tree-cleanup="' + index + '" aria-label="' +
+    escapeHtml(label + ' · ' + tree.name + (reason ? ' · ' + i18n.text(reason) : '')) + '" title="' +
+    escapeHtml(i18n.text(reason || '移除目录和 Git 工作区注册信息；保留分支。')) + '"' +
+    (reason ? ' disabled' : '') + '>' + label + '</button>';
 }
 
 function worktreeMarker({ tree, index }) {
   const sessions = (tree.chats || []).map(chat => chat.name);
+  const selected = state.locatedTreePath === tree.path;
   const status = tree.changes
     ? (tree.changes.total ? i18n.format('count.fileChanges', { count: tree.changes.total }) : i18n.text('工作区干净'))
     : i18n.text('工作区状态未知');
@@ -255,8 +278,8 @@ function worktreeMarker({ tree, index }) {
   const label = [i18n.text('工作区') + ' ' + tree.name,
     tree.branch ? i18n.text('检出') + ' ' + tree.branch : i18n.text('Detached HEAD'),
     status, current ? i18n.text(current) : ''].filter(Boolean).join(' · ');
-  return '<button type="button" class="worktree-marker' + (tree.active ? ' current-worktree' : '') + '" data-tree-marker="' + index +
-    '"' + (tree.active ? ' aria-current="location"' : '') + ' aria-label="' + escapeHtml(label) + '" title="' + escapeHtml(title) + '">' +
+  return '<button type="button" class="worktree-marker' + (tree.active ? ' current-worktree' : '') + (selected ? ' selected-worktree' : '') + '" data-tree-marker="' + index +
+    '" aria-pressed="' + selected + '"' + (tree.active ? ' aria-current="location"' : '') + ' aria-label="' + escapeHtml(label + (selected ? ' · ' + i18n.text('正在查看') : '')) + '" title="' + escapeHtml(title) + '">' +
     icon('folder') + '<span class="workspace-name truncate">' + escapeHtml(tree.name) + '</span>' +
     (tree.changes?.total ? '<span class="marker-changes" aria-hidden="true">' + i18n.format('count.changes', { count: tree.changes.total }) + '</span>' : '') +
     (current ? '<span class="marker-current" aria-hidden="true">' + i18n.text(current) + '</span>' : '') + '</button>';
@@ -690,6 +713,8 @@ function render() {
       event.target.value = branchValue;
       return;
     }
+    const checkedOut = data.worktrees.find(tree => checkoutRef(tree) === choice.ref);
+    state.locatedTreePath = checkedOut?.path || '';
     refresh({ branchRef: choice.ref || choice.name, offset: 0 });
   });
   document.querySelector('#load-older')?.addEventListener('click', () => refresh({
@@ -717,8 +742,6 @@ function render() {
   document.querySelectorAll('[data-merge-marker]').forEach(element => {
     element.onclick = () => openCommit(commits[Number(element.dataset.mergeMarker)], element, true);
   });
-  document.querySelectorAll('[data-tree-locate]').forEach(element => element.addEventListener('click', () =>
-    locateWorkspace(Number(element.dataset.treeLocate), true)));
   const search = document.querySelector('#search');
   const supplementalCount = commits.filter(commit => commit.supplemental).length;
   const recentCount = commits.length - supplementalCount;
@@ -771,8 +794,13 @@ function render() {
   search.oninput = applySearch;
   search.onkeydown = event => {
     if (event.key !== 'Enter') return;
-    const match = document.querySelector('#rows .match') ||
-      (!state.workspacesCollapsed ? document.querySelector('.tree.match [data-tree-detail]') : null);
+    let match = document.querySelector('#rows .match') ||
+      (!state.workspacesCollapsed ? document.querySelector('.tree.match [data-tree-select]') : null);
+    if (!match && state.workspacesCollapsed && document.querySelector('.tree.match')) {
+      state.workspacesCollapsed = false;
+      render();
+      match = document.querySelector('.tree.match [data-tree-select]');
+    }
     if (!match) return;
     const tag = match.closest('.row')?.querySelector('.ref-match');
     (tag || match).scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -787,9 +815,17 @@ function bindRefActions(container, data) {
     const branch = branchByRef.get(element.dataset.branchDetail);
     if (branch) element.onclick = () => showDetail('分支操作记录', branchActivityMarkup(data, branch), element);
   });
-  container.querySelectorAll('[data-tree-detail], [data-tree-marker]').forEach(element => {
-    const tree = data.worktrees[Number(element.dataset.treeDetail ?? element.dataset.treeMarker)];
+  container.querySelectorAll('[data-tree-detail]').forEach(element => {
+    const tree = data.worktrees[Number(element.dataset.treeDetail)];
     element.onclick = () => openWorkspace(tree, element);
+  });
+  container.querySelectorAll('[data-tree-marker], [data-tree-select]').forEach(element => {
+    const index = Number(element.dataset.treeMarker ?? element.dataset.treeSelect);
+    element.onclick = () => selectWorkspace(index, true);
+  });
+  container.querySelectorAll('[data-tree-cleanup]').forEach(element => {
+    const tree = data.worktrees[Number(element.dataset.treeCleanup)];
+    element.onclick = () => confirmWorktreeCleanup(tree, element);
   });
 }
 
@@ -853,7 +889,12 @@ function openWorkspace(tree, trigger) {
 
 function scrollToLocation(focus = false) {
   const tree = state.data?.worktrees.find(item => item.active);
-  if (tree) scrollToWorktree(tree.path, focus);
+  if (!tree) return;
+  if (state.locatedTreePath !== tree.path) {
+    state.locatedTreePath = tree.path;
+    render();
+  }
+  scrollToWorktree(tree.path, focus);
 }
 
 function scrollToWorktree(path, focus = false) {
@@ -874,15 +915,74 @@ function scrollToWorktree(path, focus = false) {
   if (focus) row.focus({ preventScroll: true });
 }
 
-async function locateWorkspace(index, focus = false) {
+async function selectWorkspace(index, focus = false) {
+  if (state.loading) return;
   const tree = state.data?.worktrees[index];
   if (!tree) return;
-  const visible = worktreesForView(state.data).some(item => item.index === index);
-  const headVisible = commitsForView(state.data).some(commit => commit.id === tree.head);
-  if (state.branchRef && (!visible || (tree.head && !headVisible))) {
-    await refresh({ branchRef: '' });
+  const ref = checkoutRef(tree);
+  const branch = ref ? state.data.branches.find(item => item.ref === ref) : null;
+  const branchRef = branch?.ref || '';
+  if (detailDialog.open) detailDialog.close();
+  if (branchRef !== state.branchRef) {
+    const previousPath = state.locatedTreePath;
+    const previousSearch = state.search;
+    state.locatedTreePath = tree.path;
+    state.search = '';
+    await refresh({ branchRef, offset: 0 });
+    if (state.branchRef !== branchRef) {
+      state.locatedTreePath = previousPath;
+      state.search = previousSearch;
+      render();
+      return;
+    }
+  } else {
+    state.locatedTreePath = tree.path;
+    state.search = '';
+    render();
+  }
+
+  if (!app.querySelector('[data-tree-marker="' + index + '"]') && state.workspacesCollapsed) {
+    state.workspacesCollapsed = false;
+    render();
   }
   scrollToWorktree(tree.path, focus);
+}
+
+function confirmWorktreeCleanup(tree, trigger) {
+  if (!tree || cleanupBlockedReason(tree)) return;
+  const chats = tree.chats || [];
+  const branch = tree.branch || (tree.detached ? i18n.text('Detached HEAD') : i18n.text('分支未知'));
+  const linkedChats = chats.length
+    ? '<p class="cleanup-warning">' + escapeHtml(i18n.format('cleanup.linkedChats', { count: chats.length })) + '</p>' +
+      '<ul class="cleanup-chats">' + chats.map(chat => '<li>' + escapeHtml(chatName(chat.name)) + '</li>').join('') + '</ul>'
+    : '';
+  showDetail('清理工作区', '<dl class="cleanup-details"><div><dt>' + i18n.text('工作区') + '</dt><dd>' + escapeHtml(tree.name) +
+    '</dd></div><div><dt>' + i18n.text('分支') + '</dt><dd class="mono">' + escapeHtml(branch) + '</dd></div><div><dt>' +
+    i18n.text('本机工作区路径') + '</dt><dd class="mono cleanup-path">' + escapeHtml(tree.path) + '</dd></div></dl>' +
+    '<p>' + i18n.text('清理说明') + '</p>' + linkedChats +
+    '<div class="dialog-actions"><button class="btn" type="button" data-cleanup-cancel>' + i18n.text('取消') + '</button>' +
+    '<button class="btn destructive" type="button" data-cleanup-confirm>' + i18n.text('移除工作区') + '</button></div>' +
+    '<p class="cleanup-error" role="alert" hidden></p>', trigger);
+  detailBody.querySelector('[data-cleanup-cancel]').onclick = () => detailDialog.close();
+  detailBody.querySelector('[data-cleanup-confirm]').onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = i18n.text('正在清理…');
+    try {
+      await read('remove_worktree', { directory: state.directory, path: tree.path });
+      if (state.locatedTreePath === tree.path) state.locatedTreePath = '';
+      detailDialog.close();
+      await refresh({ branchRef: state.branchRef, offset: 0 });
+      setNotice('工作区已清理。');
+    } catch (error) {
+      const errorBox = detailBody.querySelector('.cleanup-error');
+      errorBox.textContent = i18n.text(error.message);
+      errorBox.hidden = false;
+      button.disabled = false;
+      button.textContent = i18n.text('移除工作区');
+    }
+  };
+  detailBody.querySelector('[data-cleanup-confirm]').focus({ preventScroll: true });
 }
 
 async function switchToCurrentChat() {
@@ -1080,7 +1180,7 @@ async function start() {
     }
     try {
   await rpc('ui/initialize', {
-        appInfo: { name: 'worktree-overview', version: '0.9.11' },
+        appInfo: { name: 'worktree-overview', version: '0.9.12' },
         appCapabilities: {}, protocolVersion: '2026-01-26'
       });
       transport = 'standard';
