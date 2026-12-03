@@ -165,10 +165,12 @@ small { font-size: 11px; }
 .row .date { flex: 0 0 37px; text-align: right; color: var(--muted); font-size: 10px; }
 .row-refs { display: flex; flex: 0 1 auto; align-items: center; gap: 5px; min-width: 0; max-width: 44%; white-space: nowrap; }
 .ref-group { display: inline-flex; align-items: stretch; min-width: 0; max-width: 100%; min-height: 25px; border: 1px solid var(--border); border-radius: 5px; background: var(--raised); }
+.row-refs > .ref-group { flex: 1 1 0; overflow: hidden; }
 .ref-group.has-checkout { border-color: var(--accent); background: var(--accent-bg); }
 .ref-group.remote-ref, .ref-group.detached-ref { border-style: dashed; }
 .ref-group.ref-match, .refs-more.ref-match { outline: 1px solid var(--accent); }
 .ref-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0 6px; color: var(--muted); font-size: 10px; }
+.row-refs > .ref-group > .ref-label { flex: 0 1 auto; max-width: 100%; overflow: hidden; white-space: nowrap; }
 .ref-action { border-radius: 4px; }
 .ref-action:hover { background: var(--hover); }
 .ref-action:focus-visible { outline-offset: -2px; }
@@ -184,13 +186,15 @@ small { font-size: 11px; }
 .ref-options .branch-name { max-width: none; white-space: normal; overflow-wrap: anywhere; }
 .ref-options .ref-group { white-space: nowrap; }
 .worktree-marker { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0 6px; border-radius: 0 4px 4px 0; border-inline-start: 1px solid var(--border); background: var(--panel); color: var(--ink); font-size: 11px; }
+.row-refs > .ref-group > .worktree-marker { flex: 1 1 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
 .worktree-marker:hover, .worktree-marker.match { background: var(--hover); }
 .worktree-marker:focus-visible { outline-offset: -2px; }
 .worktree-marker.current-worktree { color: var(--current-worktree); background: var(--current-worktree-bg); border-inline-start-color: var(--current-worktree); box-shadow: inset 0 -2px 0 var(--current-worktree); }
 .worktree-marker.current-worktree:hover { background: var(--current-worktree-hover); }
 .worktree-marker svg, .unattached-link svg { width: 13px; height: 13px; color: var(--accent); flex: none; }
 .worktree-marker.current-worktree svg { color: var(--current-worktree); }
-.workspace-name { max-width: 19ch; font-weight: 650; }
+.workspace-name { flex: 1 5 10ch; min-width: 0; max-width: 19ch; font-weight: 650; }
+.marker-changes, .marker-current { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .marker-changes { color: var(--amber); font-size: 10px; }
 .marker-current { color: var(--current-worktree); font-size: 10px; font-weight: 650; }
 .merge-marker { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; width: max-content; padding: 3px 5px; border: 1px solid var(--border); border-radius: 5px; background: var(--accent-bg); color: var(--accent); white-space: nowrap; font-size: 10px; }

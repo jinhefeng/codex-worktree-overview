@@ -1080,7 +1080,7 @@ async function start() {
     }
     try {
   await rpc('ui/initialize', {
-        appInfo: { name: 'worktree-overview', version: '0.9.10' },
+        appInfo: { name: 'worktree-overview', version: '0.9.11' },
         appCapabilities: {}, protocolVersion: '2026-01-26'
       });
       transport = 'standard';

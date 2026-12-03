@@ -152,7 +152,7 @@ async function dispatch(message) {
         protocolVersion: ['2025-03-26', '2025-06-18', '2025-11-25'].includes(params.protocolVersion)
           ? params.protocolVersion : '2025-11-25',
         capabilities: { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/ui': {} } },
-        serverInfo: { name: 'worktree-overview', title: 'Worktree Overview', version: '0.9.10' }
+        serverInfo: { name: 'worktree-overview', title: 'Worktree Overview', version: '0.9.11' }
       };
     case 'ping': return {};
     case 'tools/list': return { tools };

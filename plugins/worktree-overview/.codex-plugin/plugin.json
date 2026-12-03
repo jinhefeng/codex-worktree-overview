@@ -1,6 +1,6 @@
 {
   "name": "worktree-overview",
-  "version": "0.9.10",
+  "version": "0.9.11",
   "description": "A Codex desktop plugin for visualizing local Git commits, branches, worktrees, and linked chats.",
   "mcpServers": "./.mcp.json",
   "interface": {
