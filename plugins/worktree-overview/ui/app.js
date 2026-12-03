@@ -811,6 +811,13 @@ function showDetail(title, markup, trigger) {
 }
 
 detailClose.addEventListener('click', () => detailDialog.close());
+detailDialog.addEventListener('click', event => {
+  if (event.target !== detailDialog) return;
+  const rect = detailDialog.getBoundingClientRect();
+  const inside = event.clientX >= rect.left && event.clientX <= rect.right &&
+    event.clientY >= rect.top && event.clientY <= rect.bottom;
+  if (!inside) detailDialog.close();
+});
 detailDialog.addEventListener('close', () => {
   if (detailDialog.open) return;
   const trigger = detailSession?.trigger;
