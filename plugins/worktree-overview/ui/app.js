@@ -667,7 +667,9 @@ function render() {
     '<div id="rows">' + commitRows(data, refs, commits, trees, main, rowGroups, merges) + loadMore + '</div></div></div></section>' +
     '<footer class="foot"><span id="search-status" aria-live="polite"></span><span>' +
     (data.refreshed ? i18n.format('timestamp.updated', { date: clockTime(data.refreshed) }) : '') + '</span>' +
-    '<a class="project-source" href="https://github.com/jinhefeng/codex-worktree-overview" target="_blank" rel="noopener noreferrer">github.com/jinhefeng/codex-worktree-overview</a></footer>';
+    '<a class="project-source" href="https://github.com/jinhefeng/codex-worktree-overview" target="_blank" rel="noopener noreferrer">' +
+    '<svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.53v-1.86c-3.1.67-3.75-1.31-3.75-1.31-.5-1.28-1.24-1.62-1.24-1.62-1.01-.69.08-.68.08-.68 1.11.08 1.7 1.14 1.7 1.14.99 1.69 2.6 1.2 3.23.92.1-.72.39-1.2.71-1.48-2.48-.28-5.08-1.24-5.08-5.52 0-1.22.44-2.22 1.15-3-.11-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.14a10.6 10.6 0 0 1 5.55 0c2.11-1.44 3.05-1.14 3.05-1.14.61 1.54.23 2.68.12 2.96.72.78 1.15 1.78 1.15 3.01 0 4.29-2.61 5.24-5.1 5.51.4.35.76 1.04.76 2.1v3.12c0 .29.2.63.77.52A11.1 11.1 0 0 0 12 .9Z"/></svg>' +
+    '<span>github.com/jinhefeng/codex-worktree-overview</span></a></footer>';
   i18n.apply(document.querySelector('#content'));
 
   document.querySelector('#toggle-workspaces').onclick = () => {
