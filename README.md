@@ -14,7 +14,7 @@
 
 - Explore local branches, remote-tracking branches, and commit relationships in one graph, with `main` as the default main line.
 - See each worktree beside its branch and HEAD commit, with the workspace for the current chat highlighted.
-- Keep all worktree cards available while browsing a single branch; select a card or graph marker to switch the plugin's graph view to that worktree's branch.
+- Keep all worktree cards available while browsing a single branch; click a worktree card or graph marker to switch the plugin's graph view to that worktree's branch.
 - Open a worktree card to inspect changed files, its HEAD commit, and linked Codex chats.
 - Remove a clean worktree from its card after reviewing a confirmation dialog. The primary worktree, current-chat worktree, locked worktrees, and worktrees with changes cannot be removed. The branch is preserved.
 - Inspect merge direction and available local reflog records for branch switches, rebases, and main-line updates.
@@ -69,7 +69,7 @@ codex plugin marketplace remove local-worktree-tools
 
 - 在同一张图中查看本地分支、远端跟踪分支和提交关系，默认以 `main` 为主线。
 - 将工作区标记放在对应提交和分支旁，并突出显示当前会话的工作区。
-- 查看单个分支时仍保留全部工作区卡片；选择卡片或图中的工作区标记，可将插件提交图切换到该工作区的分支。
+- 查看单个分支时仍保留全部工作区卡片；点击卡片或图中的工作区标记，可将插件提交图切换到该工作区的分支。
 - 展开工作区卡片查看改动文件、HEAD 提交和关联的 Codex 会话。
 - 可以从卡片清理工作区：确认后移除整个目录和 Git worktree 注册信息，并保留分支。主工作区、当前聊天工作区、已锁定或有未提交改动的工作区不可清理。
 - 查看 Git 合并方向，以及本机 reflog 中可读取的分支切换、变基和主线更新记录。

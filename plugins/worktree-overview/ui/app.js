@@ -235,7 +235,8 @@ function worktreeRows(data, byHash) {
         escapeHtml(chatName(sessions[0].name)) + '</span>' +
         (sessions.length > 1 ? '<span class="tree-chat-more">+' + (sessions.length - 1) + '</span>' : '')
       : '<span class="tree-chat-empty">' + i18n.text(data.chatsAvailable === false ? '会话索引不可用' : '暂无关联会话') + '</span>';
-    return '<article class="tree' + (tree.active ? ' current-workspace' : '') + (selected ? ' selected-worktree' : '') + '" data-worktree-card="' + index + '" tabindex="-1"' +
+    return '<article class="tree' + (tree.active ? ' current-workspace' : '') + (selected ? ' selected-worktree' : '') + '" data-worktree-card="' + index + '" tabindex="0"' +
+      ' aria-label="' + escapeHtml(i18n.text('点击卡片切换插件视图') + ' · ' + tree.name) + '"' +
       ' title="' + escapeHtml(tree.path + (sessionTitle ? ' · ' + sessionTitle : '')) + '">' +
       '<div class="tree-head"><span class="tree-symbol" style="--marker:' + (node?.color || colors[index % colors.length]) +
       '">' + icon('folder') + '</span><span class="truncate">' + escapeHtml(tree.name) + '</span>' + (type ? '<small class="pill">' + type + '</small>' : '') +
@@ -244,7 +245,6 @@ function worktreeRows(data, byHash) {
       '<div class="tree-chat" title="' + escapeHtml(sessionTitle || (data.chatsAvailable === false ? i18n.text('会话索引不可用') : i18n.text('暂无关联会话'))) + '">' + sessionLabel + '</div>' +
       '<div class="tree-state"><span class="' + (tree.changes?.total ? 'dirty' : tree.changes ? 'clean' : '') + '">' + changeText + '</span>' +
       divergenceMarkup(tree) + '</div><div class="tree-actions"><button class="btn" type="button" data-tree-detail="' + index + '">详情</button>' +
-      '<button class="btn" type="button" data-tree-select="' + index + '" aria-pressed="' + selected + '">' + i18n.text('查看此工作区') + '</button>' +
       cleanupButton(tree, index) + '</div></article>';
   }).join('');
 }
@@ -795,11 +795,11 @@ function render() {
   search.onkeydown = event => {
     if (event.key !== 'Enter') return;
     let match = document.querySelector('#rows .match') ||
-      (!state.workspacesCollapsed ? document.querySelector('.tree.match [data-tree-select]') : null);
+      (!state.workspacesCollapsed ? document.querySelector('.tree.match') : null);
     if (!match && state.workspacesCollapsed && document.querySelector('.tree.match')) {
       state.workspacesCollapsed = false;
       render();
-      match = document.querySelector('.tree.match [data-tree-select]');
+      match = document.querySelector('.tree.match');
     }
     if (!match) return;
     const tag = match.closest('.row')?.querySelector('.ref-match');
@@ -819,8 +819,8 @@ function bindRefActions(container, data) {
     const tree = data.worktrees[Number(element.dataset.treeDetail)];
     element.onclick = () => openWorkspace(tree, element);
   });
-  container.querySelectorAll('[data-tree-marker], [data-tree-select]').forEach(element => {
-    const index = Number(element.dataset.treeMarker ?? element.dataset.treeSelect);
+  container.querySelectorAll('[data-tree-marker]').forEach(element => {
+    const index = Number(element.dataset.treeMarker);
     element.onclick = () => selectWorkspace(index, true);
   });
   container.querySelectorAll('[data-tree-cleanup]').forEach(element => {
@@ -830,6 +830,11 @@ function bindRefActions(container, data) {
   container.querySelectorAll('[data-worktree-card]').forEach(card => {
     card.addEventListener('click', event => {
       if (event.target.closest('button, a, input, select, textarea')) return;
+      selectWorkspace(Number(card.dataset.worktreeCard), true);
+    });
+    card.addEventListener('keydown', event => {
+      if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
+      event.preventDefault();
       selectWorkspace(Number(card.dataset.worktreeCard), true);
     });
   });
@@ -1186,7 +1191,7 @@ async function start() {
     }
     try {
   await rpc('ui/initialize', {
-        appInfo: { name: 'worktree-overview', version: '0.9.13' },
+        appInfo: { name: 'worktree-overview', version: '0.9.14' },
         appCapabilities: {}, protocolVersion: '2026-01-26'
       });
       transport = 'standard';
