@@ -213,7 +213,7 @@ function compactWorkspace(tree) {
   const changes = tree.changes?.total;
   const status = changes ? i18n.format('count.changes', { count: changes }) : i18n.text(changes === 0 ? '无改动' : '状态未知');
   return '<div class="workspace-summary" title="' + escapeHtml([tree.name, branch, status, tree.path].join(' · ')) + '">' +
-    '<span class="workspace-summary-label">' + icon('folder') + i18n.text('当前') + '</span>' +
+    '<span class="workspace-summary-label workspace-summary-current">' + icon('folder') + i18n.text('当前') + '</span>' +
     '<strong class="workspace-summary-name truncate">' + escapeHtml(tree.name) + '</strong>' +
     '<span class="workspace-summary-divider" aria-hidden="true">·</span><span class="workspace-summary-branch truncate mono">' + escapeHtml(branch) + '</span>' +
     '<span class="workspace-summary-status' + (changes ? ' dirty' : '') + '">' + status + '</span></div>';
@@ -1080,7 +1080,7 @@ async function start() {
     }
     try {
   await rpc('ui/initialize', {
-        appInfo: { name: 'worktree-overview', version: '0.9.9' },
+        appInfo: { name: 'worktree-overview', version: '0.9.10' },
         appCapabilities: {}, protocolVersion: '2026-01-26'
       });
       transport = 'standard';

@@ -12,6 +12,9 @@
   --quiet: #65758c;
   --accent: #2659ca;
   --accent-bg: #e8efff;
+  --current-worktree: #087f68;
+  --current-worktree-bg: #eaf6f2;
+  --current-worktree-hover: #e1f2ec;
   --green: #147757;
   --amber: #8e5509;
   --warm-bg: #fff3da;
@@ -36,6 +39,9 @@
     --quiet: #a0aec5;
     --accent: #a4bdff;
     --accent-bg: #233453;
+    --current-worktree: #66d6b8;
+    --current-worktree-bg: #1b332f;
+    --current-worktree-hover: #23413b;
     --green: #7cdcb2;
     --amber: #f3cc86;
     --warm-bg: #3a2e20;
@@ -102,13 +108,17 @@ small { font-size: 11px; }
 .workspace-total { margin-inline-start: auto; }
 .workspace-summary { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; overflow: hidden; gap: 6px; padding: 3px 0 3px 9px; border-inline-start: 1px solid var(--border); white-space: nowrap; font-size: 11px; line-height: 1.4; }
 .workspace-summary-label { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--quiet); }
+.workspace-summary-current { color: var(--current-worktree); }
 .workspace-summary-label svg { width: 13px; height: 13px; }
 .workspace-summary-name { max-width: 24ch; color: var(--ink); font-weight: 650; }
 .workspace-summary-branch { flex: 1 1 auto; max-width: 37ch; }
 .workspace-summary-status { flex: none; margin-inline-start: 3px; }
 .worktrees { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 7px; margin-top: 7px; }
 .tree { min-width: 0; padding: 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); display: grid; gap: 5px; }
-.tree.current-workspace { border-color: var(--accent); }
+.tree.current-workspace { border-color: var(--current-worktree); background: var(--current-worktree-bg); box-shadow: inset 3px 0 0 var(--current-worktree); }
+.tree.current-workspace:hover { background: var(--current-worktree-hover); }
+.tree.current-workspace .tree-symbol { color: var(--current-worktree); }
+.tree.current-workspace .tree-head .pill { color: var(--current-worktree); background: var(--current-worktree-bg); }
 .tree:hover { background: var(--hover); }
 .tree-head { color: var(--ink); display: flex; align-items: center; gap: 6px; line-height: 1.4; font-size: 12px; font-weight: 650; }
 .tree-head span.truncate { flex: 1; }
@@ -176,11 +186,13 @@ small { font-size: 11px; }
 .worktree-marker { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0 6px; border-radius: 0 4px 4px 0; border-inline-start: 1px solid var(--border); background: var(--panel); color: var(--ink); font-size: 11px; }
 .worktree-marker:hover, .worktree-marker.match { background: var(--hover); }
 .worktree-marker:focus-visible { outline-offset: -2px; }
-.worktree-marker.current-worktree { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+.worktree-marker.current-worktree { color: var(--current-worktree); background: var(--current-worktree-bg); border-inline-start-color: var(--current-worktree); box-shadow: inset 0 -2px 0 var(--current-worktree); }
+.worktree-marker.current-worktree:hover { background: var(--current-worktree-hover); }
 .worktree-marker svg, .unattached-link svg { width: 13px; height: 13px; color: var(--accent); flex: none; }
+.worktree-marker.current-worktree svg { color: var(--current-worktree); }
 .workspace-name { max-width: 19ch; font-weight: 650; }
 .marker-changes { color: var(--amber); font-size: 10px; }
-.marker-current { color: var(--accent); font-size: 10px; }
+.marker-current { color: var(--current-worktree); font-size: 10px; font-weight: 650; }
 .merge-marker { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; width: max-content; padding: 3px 5px; border: 1px solid var(--border); border-radius: 5px; background: var(--accent-bg); color: var(--accent); white-space: nowrap; font-size: 10px; }
 .merge-marker:hover { border-color: var(--accent); }
 .merge-marker > span:first-child, .merge-marker-time { flex: none; }
