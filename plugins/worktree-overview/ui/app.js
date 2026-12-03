@@ -666,7 +666,8 @@ function render() {
     '<div class="column-head"><span class="graph-head">图</span><span style="flex:1">提交</span><span class="column-meta"><span>SHA</span><span class="column-date-label"> · 日期</span></span></div>' +
     '<div id="rows">' + commitRows(data, refs, commits, trees, main, rowGroups, merges) + loadMore + '</div></div></div></section>' +
     '<footer class="foot"><span id="search-status" aria-live="polite"></span><span>' +
-    (data.refreshed ? i18n.format('timestamp.updated', { date: clockTime(data.refreshed) }) : '') + '</span></footer>';
+    (data.refreshed ? i18n.format('timestamp.updated', { date: clockTime(data.refreshed) }) : '') + '</span>' +
+    '<a class="project-source" href="https://github.com/jinhefeng/codex-worktree-overview" target="_blank" rel="noopener noreferrer">github.com/jinhefeng/codex-worktree-overview</a></footer>';
   i18n.apply(document.querySelector('#content'));
 
   document.querySelector('#toggle-workspaces').onclick = () => {
