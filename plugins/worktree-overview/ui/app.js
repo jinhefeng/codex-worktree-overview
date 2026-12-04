@@ -123,7 +123,7 @@ function graphRows(commits, baseline) {
   return { rows, width: (greatestLane + 1) * 15 + 16 };
 }
 
-function drawGraph(graph, node, width) {
+function drawGraph(graph, node, width, currentHead = false) {
   const height = 46;
   const x = index => 13 + index * 15;
   const c = x(node.lane);
@@ -141,7 +141,10 @@ function drawGraph(graph, node, width) {
     lines.push('<path d="' + d + '" stroke="' + link.color + '"' + (link.missing ? ' stroke-dasharray="2 3"' : '') + '/>');
   }
   graph.innerHTML = '<svg width="' + width + '" height="' + height + '" aria-hidden="true"><g fill="none" stroke-width="1.45" opacity=".85">' +
-    lines.join('') + '</g><circle cx="' + c + '" cy="' + center + '" r="' + (node.merge ? '4.8' : '3.5') +
+    lines.join('') + '</g>' + (currentHead
+      ? '<circle cx="' + c + '" cy="' + center + '" r="' + (node.merge ? '8' : '7') + '" fill="var(--current-worktree-bg)" stroke="var(--current-worktree)" stroke-width="2.2"/>'
+      : '') +
+    '<circle cx="' + c + '" cy="' + center + '" r="' + (node.merge ? '4.8' : '3.5') +
     '" fill="' + (node.merge ? 'var(--panel)' : node.color) + '" stroke="' + node.color + '" stroke-width="1.6"/>' +
     '<circle class="graph-node-hit" cx="' + c + '" cy="' + center + '" r="9" fill="transparent"/></svg>';
 }
@@ -273,16 +276,14 @@ function worktreeMarker({ tree, index }) {
   const status = tree.changes
     ? (tree.changes.total ? i18n.format('count.fileChanges', { count: tree.changes.total }) : i18n.text('工作区干净'))
     : i18n.text('工作区状态未知');
-  const current = tree.active ? '当前会话' : '';
-  const title = [tree.path, tree.branch || (tree.detached ? i18n.text('Detached HEAD') : ''), status, current ? i18n.text(current) : '', ...sessions].filter(Boolean).join(' · ');
+  const title = [tree.path, tree.branch || (tree.detached ? i18n.text('Detached HEAD') : ''), status, ...sessions].filter(Boolean).join(' · ');
   const label = [i18n.text('工作区') + ' ' + tree.name,
     tree.branch ? i18n.text('检出') + ' ' + tree.branch : i18n.text('Detached HEAD'),
-    status, current ? i18n.text(current) : ''].filter(Boolean).join(' · ');
+    status].filter(Boolean).join(' · ');
   return '<button type="button" class="worktree-marker' + (tree.active ? ' current-worktree' : '') + (selected ? ' selected-worktree' : '') + '" data-tree-marker="' + index +
     '" aria-pressed="' + selected + '"' + (tree.active ? ' aria-current="location"' : '') + ' aria-label="' + escapeHtml(label + (selected ? ' · ' + i18n.text('正在查看') : '')) + '" title="' + escapeHtml(title) + '">' +
     icon('folder') + '<span class="workspace-name truncate">' + escapeHtml(tree.name) + '</span>' +
-    (tree.changes?.total ? '<span class="marker-changes" aria-hidden="true">' + i18n.format('count.changes', { count: tree.changes.total }) + '</span>' : '') +
-    (current ? '<span class="marker-current" aria-hidden="true">' + i18n.text(current) + '</span>' : '') + '</button>';
+    (tree.changes?.total ? '<span class="marker-changes" aria-hidden="true">' + i18n.format('count.changes', { count: tree.changes.total }) + '</span>' : '') + '</button>';
 }
 
 function branchGroup(ref, trees, main, data) {
@@ -303,15 +304,15 @@ function branchGroup(ref, trees, main, data) {
     (isMain ? '<span class="ref-state">主线</span>' : '') +
     (outstanding ? '<span class="ref-outstanding">' + escapeHtml(outstandingLabel) + '</span>' : '') +
     (ref.ref ? '</button>' : '</span>') +
-    trees.map(entry => worktreeMarker(entry)).join('') + '</span>';
+    [...trees].sort((a, b) => Number(b.tree.active) - Number(a.tree.active)).map(entry => worktreeMarker(entry)).join('') + '</span>';
 }
 
 function commitRefGroups(refs, entries, main, data) {
   const remaining = new Set(entries);
   const groups = [];
   function priority(items, fallback) {
-    if (items.some(({ tree }) => tree.path === state.locatedTreePath)) return 0;
-    if (items.some(({ tree }) => tree.active)) return 1;
+    if (items.some(({ tree }) => tree.active)) return 0;
+    if (items.some(({ tree }) => tree.path === state.locatedTreePath)) return 1;
     return fallback;
   }
   for (const ref of refs) {
@@ -632,6 +633,7 @@ function render() {
 
   const commits = commitsForView(data);
   const trees = worktreesForView(data);
+  const currentHead = data.worktrees.find(tree => tree.active)?.head;
   const main = mainline(data);
   const graph = graphRows(commits, main?.oid);
   const byHash = new Map(commits.map((item, index) => [item.id, { ...graph.rows[index], short: item.short }]));
@@ -734,7 +736,7 @@ function render() {
   const visibleRows = [...document.querySelectorAll('[data-commit]')];
   visibleRows.forEach((element, index) => {
     const plot = element.closest('.row').querySelector('.graph');
-    drawGraph(plot, graph.rows[index], graph.width);
+    drawGraph(plot, graph.rows[index], graph.width, commits[index].id === currentHead);
     const open = () => openCommit(commits[index], element);
     element.onclick = open;
     plot.querySelector('.graph-node-hit').addEventListener('click', open);

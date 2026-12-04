@@ -15,6 +15,8 @@
   --current-worktree: #087f68;
   --current-worktree-bg: #eaf6f2;
   --current-worktree-hover: #e1f2ec;
+  --current-worktree-marker-bg: #ccebdd;
+  --current-worktree-marker-hover: #bde5d4;
   --green: #147757;
   --amber: #8e5509;
   --warm-bg: #fff3da;
@@ -42,6 +44,8 @@
     --current-worktree: #66d6b8;
     --current-worktree-bg: #1b332f;
     --current-worktree-hover: #23413b;
+    --current-worktree-marker-bg: #285347;
+    --current-worktree-marker-hover: #326655;
     --green: #7cdcb2;
     --amber: #f3cc86;
     --warm-bg: #3a2e20;
@@ -194,18 +198,19 @@ small { font-size: 11px; }
 .row-refs > .ref-group > .worktree-marker { flex: 1 1 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
 .worktree-marker:hover, .worktree-marker.match { background: var(--hover); }
 .worktree-marker:focus-visible { outline-offset: -2px; }
-.worktree-marker.current-worktree { color: var(--current-worktree); background: var(--current-worktree-bg); border-inline-start-color: var(--current-worktree); box-shadow: inset 0 -2px 0 var(--current-worktree); }
-.worktree-marker.current-worktree:hover { background: var(--current-worktree-hover); }
+.worktree-marker.current-worktree { color: var(--ink); background: var(--current-worktree-marker-bg); border-inline-start-color: var(--current-worktree); box-shadow: inset 0 -2px 0 var(--current-worktree); }
+.worktree-marker.current-worktree:hover { background: var(--current-worktree-marker-hover); }
 .worktree-marker.selected-worktree { color: var(--accent); background: var(--accent-bg); border-inline-start-color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); position: relative; z-index: 1; }
 .worktree-marker.selected-worktree:hover { background: var(--accent-bg); }
-.worktree-marker.current-worktree.selected-worktree { box-shadow: inset 0 0 0 1.5px var(--accent), inset 0 -2px 0 var(--current-worktree); }
+.worktree-marker.current-worktree.selected-worktree { color: var(--ink); background: var(--current-worktree-marker-bg); border-inline-start-color: var(--current-worktree); box-shadow: inset 0 0 0 1.5px var(--current-worktree), inset 0 -2px 0 var(--current-worktree); }
+.worktree-marker.current-worktree.selected-worktree:hover { background: var(--current-worktree-marker-hover); }
 .worktree-marker svg, .unattached-link svg { width: 13px; height: 13px; color: var(--accent); flex: none; }
-.worktree-marker.current-worktree svg { color: var(--current-worktree); }
+.worktree-marker.current-worktree svg { color: var(--ink); }
 .worktree-marker.selected-worktree svg { color: var(--accent); }
+.worktree-marker.current-worktree.selected-worktree svg { color: var(--ink); }
 .workspace-name { flex: 1 5 10ch; min-width: 0; max-width: 19ch; font-weight: 650; }
-.marker-changes, .marker-current { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marker-changes { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .marker-changes { color: var(--amber); font-size: 10px; }
-.marker-current { color: var(--current-worktree); font-size: 10px; font-weight: 650; }
 .merge-marker { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; width: max-content; padding: 3px 5px; border: 1px solid var(--border); border-radius: 5px; background: var(--accent-bg); color: var(--accent); white-space: nowrap; font-size: 10px; }
 .merge-marker:hover { border-color: var(--accent); }
 .merge-marker > span:first-child, .merge-marker-time { flex: none; }
@@ -290,7 +295,7 @@ small { font-size: 11px; }
   .ref-outstanding, .ref-state { max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
   .branch-name { max-width: 15ch; }
   .workspace-name { max-width: 14ch; }
-  .marker-changes, .marker-current { display: none; }
+  .marker-changes { display: none; }
 }
 @media (max-width: 380px) {
   .workspace-summary { gap: 4px; padding-inline-start: 6px; }
