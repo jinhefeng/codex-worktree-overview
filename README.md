@@ -10,6 +10,8 @@
 
 **Worktree Overview is a Codex desktop plugin** that places a visual graph of local Git branches, commits, and worktrees in the Codex chat plugin panel. It links Codex chats to worktrees so you can see which workspace a chat uses, which branch it checks out, and how branches reach the main line.
 
+![Worktree Overview showing four worktrees and a sample commit graph](plugins/worktree-overview/assets/worktree-overview-screenshot.png)
+
 ### Features
 
 - Explore local branches, remote-tracking branches, and commit relationships in one graph, with `main` as the default main line.
