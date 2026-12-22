@@ -29,6 +29,8 @@ const tools = [
       properties: {
         directory: directoryInput, suggestedDirectory: directoryInput,
         branchRef: { type: 'string', maxLength: 512 },
+        localRef: { type: 'string', maxLength: 512 },
+        behindOnly: { type: 'boolean' },
         offset: { type: 'integer', minimum: 0, maximum: 1000000 }
       },
       additionalProperties: false
@@ -83,8 +85,8 @@ function within(root, path) {
   return part === '' || (!isAbsolute(part) && part !== '..' && !part.startsWith('../'));
 }
 
-async function load(repo, activeDir, branchRef, offset, activeThread) {
-  const data = await snapshot(repo, activeDir, branchRef, offset);
+async function load(repo, activeDir, branchRef, offset, activeThread, options) {
+  const data = await snapshot(repo, activeDir, branchRef, offset, options);
   const [chatIndex, lastSuccess] = await Promise.all([listChats(), lastSuccessfulFetch(data.root)]);
   data.lastFetch = lastSuccess;
   const longestFirst = data.worktrees.slice().sort((a, b) => b.path.length - a.path.length);
@@ -148,7 +150,7 @@ async function call(name, args, meta) {
         directory, cwd,
         typeof args.branchRef === 'string' ? args.branchRef : '',
         Number.isInteger(args.offset) ? args.offset : 0,
-        fromHost
+        fromHost, { localRef: args.localRef, behindOnly: args.behindOnly }
       ));
     } catch (error) {
       if (!args.directory) {

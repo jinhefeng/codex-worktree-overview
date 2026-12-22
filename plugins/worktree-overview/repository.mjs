@@ -29,8 +29,12 @@ async function optionalGit(directory, args) {
   }
 }
 
+function expandHome(input) {
+  return input === '~' || input.startsWith('~/') ? homedir() + input.slice(1) : input;
+}
+
 export async function repositoryRoot(input) {
-  const directory = input === '~' || input.startsWith('~/') ? homedir() + input.slice(1) : input;
+  const directory = expandHome(input);
   if (!isAbsolute(directory)) throw new Error('请填写仓库或 worktree 的绝对路径。');
   try {
     const output = await git(directory, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
@@ -210,25 +214,54 @@ async function compareCommits(root, head, target, shallow) {
   }
 }
 
-async function remoteComparison(tree, { root, mainline, refs, shallow }) {
-  let ref = tree.upstream.startsWith('refs/remotes/') ? tree.upstream : '';
-  const inferred = !ref;
+function remoteRefFor(branch, mainline, refs) {
+  if (branch.upstream.startsWith('refs/remotes/')) return branch.upstream;
   // A mainline without an upstream can still be compared. Never invent a tracking relationship.
-  if (!ref && tree.branchRef && tree.branchRef === mainline?.ref) {
-    const origin = 'refs/remotes/origin/' + tree.branch;
-    const matches = [...refs.keys()].filter(key =>
-      key.startsWith('refs/remotes/') && key.split('/').slice(3).join('/') === tree.branch);
-    ref = refs.has(origin) ? origin : matches.length === 1 ? matches[0] : '';
-  }
+  if (branch.ref !== mainline?.ref) return '';
+  const origin = 'refs/remotes/origin/' + branch.name;
+  if (refs.has(origin)) return origin;
+  const matches = [...refs.keys()].filter(key =>
+    key.startsWith('refs/remotes/') && key.split('/').slice(3).join('/') === branch.name);
+  return matches.length === 1 ? matches[0] : '';
+}
+
+async function remoteComparison(branch, head, { root, refs, shallow }) {
+  const ref = branch?.remoteRef;
   if (!ref) return { state: 'untracked' };
   const target = refs.get(ref);
-  const remote = { name: ref.slice('refs/remotes/'.length), inferred };
+  const remote = { name: ref.slice('refs/remotes/'.length), inferred: ref !== branch.upstream };
   if (!target) return { ...remote, state: 'missing' };
-  const counts = await compareCommits(root, tree.head, target.oid, shallow);
+  const counts = await compareCommits(root, head, target.oid, shallow);
   if (!counts) return { ...remote, state: 'unknown' };
   const { ahead, behind } = counts;
   const state = ahead && behind ? 'diverged' : ahead ? 'ahead' : behind ? 'behind' : 'synced';
   return { ...remote, ...counts, state };
+}
+
+async function branchComparison(selected, options, worktrees, lookup) {
+  if (!selected) return null;
+  const { root, refs, activeRoot } = lookup;
+  const remote = selected.kind === 'remote' ? selected : refs.get(selected.remoteRef);
+  if (!remote) return null;
+  let local = selected;
+  if (selected.kind === 'remote') {
+    const candidates = [...refs.values()].filter(branch => branch.remoteRef === remote.ref);
+    const active = worktrees.find(tree => tree.path === activeRoot);
+    local = candidates.find(branch => branch.ref === options.localRef) ||
+      candidates.find(branch => branch.ref === active?.branchRef) || candidates[0];
+  }
+  if (!local) return null;
+  const counts = await remoteComparison(local, local.oid, lookup);
+  let bases = [];
+  if (counts.state === 'diverged') {
+    const output = await git(root, ['merge-base', '--all', local.oid, remote.oid]).catch(() => '');
+    bases = output.trim().split('\n').filter(Boolean);
+  }
+  return {
+    ...counts, localRef: local.ref, remoteRef: remote.ref, bases,
+    behindOnly: selected.kind === 'remote' && options.behindOnly === true &&
+      (!options.localRef || options.localRef === local.ref) && Number.isInteger(counts.behind)
+  };
 }
 
 async function inspectWorktree(tree, lookup) {
@@ -246,7 +279,7 @@ async function inspectWorktree(tree, lookup) {
     // An unavailable checkout can still have a registered commit.
   }
   const divergence = mainline?.kind === 'local' ? await compareCommits(root, tree.head, mainline.oid, shallow) : undefined;
-  const remote = await remoteComparison(tree, lookup);
+  const remote = await remoteComparison(lookup.refs.get(tree.branchRef), tree.head, lookup);
   return {
     ...tree, path: realPath, name: basename(realPath), primary: realPath === root,
     active: realPath === activeRoot,
@@ -409,12 +442,13 @@ async function readOperations(repository, mainline, branches) {
   return { ...checkout, ...main };
 }
 
-export async function snapshot(directory, activeDir, branchRef = '', offset = 0) {
+export async function snapshot(directory, activeDir, branchRef = '', offset = 0, options = {}) {
   const repository = await repositoryRoot(directory);
   const { root, worktrees } = repository;
-  const [activeRoot, refOutput] = await Promise.all([
+  const [activeRoot, refOutput, openedRoot] = await Promise.all([
     worktreeRoot(activeDir),
-    git(root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(upstream)%00%(symref)', 'refs/heads', 'refs/remotes'])
+    git(root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(upstream)%00%(symref)', 'refs/heads', 'refs/remotes']),
+    directory === activeDir || directory === root ? null : worktreeRoot(expandHome(directory))
   ]);
   const branches = parseRefs(refOutput);
   const symbolicHeads = refOutput.split('\n').filter(Boolean).flatMap(line => {
@@ -426,6 +460,9 @@ export async function snapshot(directory, activeDir, branchRef = '', offset = 0)
     ? branches.find(branch => branch.ref === branchRef) || branches.find(branch => branch.name === branchRef)
     : null;
   const refs = new Map(branches.map(branch => [branch.ref, branch]));
+  for (const branch of branches) {
+    if (branch.kind === 'local') branch.remoteRef = remoteRefFor(branch, mainline, refs);
+  }
   for (const tree of worktrees) {
     tree.upstream = refs.get(tree.branchRef)?.upstream || '';
   }
@@ -442,23 +479,32 @@ export async function snapshot(directory, activeDir, branchRef = '', offset = 0)
   for (const branch of branches) {
     branch.merged = mergedRefs?.has(branch.ref) ? true : mergedRefs && !shallow ? false : null;
   }
-  if (selectedBranch) selectedBranch.mergeStatus = await branchMergeStatus(root, selectedBranch, mainline, shallow);
   const lookup = { root, common: repository.common, mainline, activeRoot, refs, shallow };
   const inspectedWorktrees = boundedMap(worktrees, tree => inspectWorktree(tree, lookup));
+  const [comparison, mergeStatus] = await Promise.all([
+    branchComparison(selectedBranch, options, worktrees, lookup),
+    selectedBranch && branchMergeStatus(root, selectedBranch, mainline, shallow)
+  ]);
+  if (selectedBranch) selectedBranch.mergeStatus = mergeStatus;
+  // Resolve both tips from the same ref snapshot. Exclude all commits reachable
+  // from the local branch before paginating, including merged side branches.
+  const revisions = comparison?.behindOnly
+    ? [refs.get(comparison.localRef).oid + '..' + selectedBranch.oid] : tips;
   const historyPromise = tips.length ? git(root, [
     'log', '--topo-order', '--ignore-missing', '--no-show-signature', '-z', '--format=' + historyFormat,
-    '--max-count=' + (logLimit + 1), '--skip=' + safeOffset, ...tips, '--'
+    '--max-count=' + (logLimit + 1), '--skip=' + safeOffset, ...revisions, '--'
   ]) : Promise.resolve('');
   const [inspected, history, operations] = await Promise.all([
     inspectedWorktrees, historyPromise, safeOffset === 0 ? readOperations(repository, mainline, branches) : null
   ]);
   const historyPage = parseHistory(history);
   const recent = historyPage.slice(0, logLimit);
-  const supplementalTips = safeOffset === 0 ? tips : [];
+  const supplementalTips = safeOffset === 0 && !comparison?.behindOnly ? tips : [];
   const commits = await includeHeads(root, recent, supplementalTips);
   return {
     repo: basename(root), root, mainline, branches, selectedBranch: selectedBranch ? selectedBranch.ref : '',
-    worktrees: inspected, commits, operations, offset: safeOffset,
+    openedWorktree: directory === activeDir ? activeRoot : openedRoot || root,
+    worktrees: inspected, commits, operations, comparison, offset: safeOffset,
     hasMore: historyPage.length > logLimit, nextOffset: safeOffset + recent.length,
     refreshed: Date.now()
   };

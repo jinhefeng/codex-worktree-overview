@@ -49,7 +49,7 @@ function fixture(t) {
       return result.structuredContent;
     }
     return {
-      read: branchRef => call('read_worktree_overview', { branchRef }),
+      read: (branchRef, options) => call('read_worktree_overview', { branchRef, ...options }),
       fetch: () => call('fetch_worktree_remotes')
     };
   }
@@ -72,6 +72,10 @@ test('fetch updates both comparisons, graph and branch list without moving local
   };
   const feature = add('feature', 'integration');
   advance(feature, 3, 'Feature');
+  const opened = await snapshot(feature, repo);
+  assert.equal(opened.openedWorktree, feature);
+  assert.equal(opened.worktrees.find(tree => tree.active).path, repo);
+  assert.equal(opened.selectedBranch, '');
   advance(add('local', 'published'), 1, 'Local');
   add('stable', 'stable');
   add('obsolete', 'obsolete');
@@ -128,6 +132,46 @@ test('fetch updates both comparisons, graph and branch list without moving local
   const filtered = await client.read('refs/remotes/origin/main');
   assert.equal(filtered.branches.find(branch => branch.ref === filtered.selectedBranch).mergeStatus.ahead, 58);
   assert.equal(filtered.commits[0].subject, 'Remote update 58');
+  assert.equal(filtered.comparison.localRef, 'refs/heads/main');
+  assert.equal(filtered.comparison.behind, 58);
+  const incoming = await client.read('refs/remotes/origin/main', { behindOnly: true });
+  assert.equal(incoming.commits.length, 58);
+  assert.ok(incoming.commits.every(commit => commit.subject.startsWith('Remote update')));
+  const fork = await client.read('refs/heads/feature');
+  assert.equal(fork.comparison.remoteRef, 'refs/remotes/origin/integration');
+  assert.deepEqual(fork.comparison.bases, [trees.stable.head]);
+  const missing = await client.read(fork.comparison.remoteRef, { localRef: 'refs/heads/feature', behindOnly: true });
+  assert.deepEqual(missing.commits.map(item => item.subject), ['Integration 2', 'Integration 1']);
+  assert.equal(missing.comparison.ahead, 3);
+  assert.equal(missing.comparison.behind, 2);
+  const synced = await client.read('refs/remotes/origin/stable', { behindOnly: true });
+  assert.deepEqual(synced.commits, []);
+  const orphan = await client.read('refs/remotes/origin/new-branch');
+  assert.equal(orphan.comparison, null);
+  assert.equal(orphan.commits[0].subject, 'Remote update 58');
+  assert.deepEqual(unchanged(), original);
+});
+
+test('incoming history uses the chosen local branch and paginates only the remote difference', async t => {
+  const { remote, repo, clone } = fixture(t);
+  clone();
+  git(repo, 'branch', '--track', 'other', 'origin/main');
+  advance(remote, 125, 'Incoming');
+  git(repo, 'fetch', '--no-tags', 'origin');
+  git(repo, 'update-ref', 'refs/heads/other', git(repo, 'rev-parse', 'origin/main~2'));
+  const ref = 'refs/remotes/origin/main';
+  const options = { localRef: 'refs/heads/main', behindOnly: true };
+  const first = await snapshot(repo, repo, ref, 0, options);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.commits.length, 120);
+  const next = await snapshot(repo, repo, ref, first.nextOffset, options);
+  assert.equal(next.hasMore, false);
+  assert.equal(next.commits.length, 5);
+  assert.deepEqual([...first.commits, ...next.commits].map(item => item.id),
+    git(repo, 'rev-list', '--topo-order', 'main..origin/main').split('\n'));
+  const other = await snapshot(repo, repo, ref, 0, { ...options, localRef: 'refs/heads/other' });
+  assert.equal(other.comparison.localRef, 'refs/heads/other');
+  assert.equal(other.commits.length, 2);
 });
 
 test('failed fetch keeps the previous timestamp and refs across panel restarts, including 401 and offline', async t => {

@@ -108,7 +108,7 @@ async function exercisePanel(html) {
   const result = { fetches: 0 };
   const local = { id: 'a', short: 'a', parents: [], subject: 'Local' };
   const latest = { id: 'b', short: 'b', parents: ['a'], subject: 'Incoming' };
-  const mainline = { ref: 'refs/heads/main', name: 'main', kind: 'local', oid: 'a' };
+  const mainline = { ref: 'refs/heads/main', name: 'main', kind: 'local', oid: 'a', remoteRef: 'refs/remotes/origin/main' };
   const lastSuccess = 1700000000000;
   let release;
   let updated = false;
@@ -124,9 +124,13 @@ async function exercisePanel(html) {
       return;
     }
     const remote = { name: 'origin/main', state: updated ? 'behind' : 'synced', ahead: 0, behind: updated ? 1 : 0 };
+    const { branchRef, localRef, behindOnly } = params.arguments;
+    const incoming = branchRef === mainline.remoteRef && localRef === mainline.ref && behindOnly === true;
     reply({
-      repo: 'repo', root: '/repo', mainline, commits: updated ? [latest, local] : [local],
-      branches: [mainline, { kind: 'remote', name: remote.name, ref: 'refs/remotes/origin/main', oid: updated ? 'b' : 'a' }],
+      repo: 'repo', root: '/repo', mainline, selectedBranch: branchRef,
+      comparison: branchRef ? { ...remote, localRef: mainline.ref, remoteRef: mainline.remoteRef, behindOnly: incoming } : null,
+      commits: incoming ? [latest] : updated && branchRef !== mainline.ref ? [latest, local] : [local],
+      branches: [mainline, { kind: 'remote', name: remote.name, ref: mainline.remoteRef, oid: updated ? 'b' : 'a' }],
       worktrees: [{ path: '/repo', name: 'repo', branch: 'main', head: 'a', changes: { total: 0 }, remote }]
     });
   };
@@ -143,8 +147,21 @@ async function exercisePanel(html) {
     release();
     await waitFor(() => get('.fetch-status time') && !get('#refresh').disabled);
     result.after = [get('.subject').textContent, get('.tree-remote').textContent];
+    get('#remote-branches').click();
+    get('.remote-item').click();
+    await waitFor(() => get('.branch-view[aria-pressed=true]')?.dataset.viewBranch === mainline.remoteRef);
+    result.full = frame.contentDocument.querySelectorAll('[data-commit]').length;
+    get('.branch-view[data-behind-only]').click();
+    await waitFor(() => get('.branch-view[data-behind-only][aria-pressed=true]'));
+    result.incoming = [get('.branch-summary').textContent, frame.contentDocument.querySelectorAll('[data-commit]').length];
+    get('.branch-view[data-view-branch="refs/heads/main"]').click();
+    await waitFor(() => get('.branch-view[aria-pressed=true]')?.dataset.viewBranch === mainline.ref);
+    result.local = get('.subject').textContent;
+    get('.tree-remote').click();
+    await waitFor(() => get('.branch-view[data-behind-only][aria-pressed=true]'));
     get('#refresh').click();
     await waitFor(() => get('.fetch-warning'));
+    result.retained = Boolean(get('.branch-view[data-behind-only][aria-pressed=true]'));
     result.stale = [get('.subject').textContent, get('.fetch-warning').textContent, get('time').dateTime];
   } catch (error) {
     result.error = error.message;
@@ -160,6 +177,92 @@ test('open renders cached data before fetch and refresh retains the graph on aut
     fetches: 2,
     before: ['Local', false, false],
     after: ['Incoming', 'Remote origin/main ↑0 ↓1'],
+    full: 2,
+    incoming: ['1 commit on origin/main missing from main', 1],
+    local: 'Local',
+    retained: true,
     stale: ['Incoming', 'Remote authentication failed · Data may be out of date', '2023-11-14T22:13:20.000Z']
   });
+});
+
+// Keep the active checkout well below the newest commits, then insert another page above it.
+async function exerciseOpening(html) {
+  const frame = document.querySelector('iframe');
+  const result = {};
+  const primary = { name: 'main', kind: 'local', ref: 'refs/heads/main', oid: 'main' };
+  const topic = { name: 'topic', kind: 'local', ref: 'refs/heads/topic', oid: 'tip' };
+  const remote = { name: 'origin/main', kind: 'remote', ref: 'refs/remotes/origin/main', oid: 'remote' };
+  let release;
+  let updated = false;
+  window.onmessage = ({ data: { id, method, params }, source }) => {
+    if (id === undefined) return;
+    const reply = structuredContent => source.postMessage({ jsonrpc: '2.0', id, result: { structuredContent } }, '*');
+    if (method === 'ui/initialize') return reply({});
+    if (params.name === 'open_worktree_overview') return reply({ cwd: '/topic' });
+    if (params.name === 'fetch_worktree_remotes') {
+      release = () => { updated = true; reply({ state: 'success', lastSuccess: 1700000000000 }); };
+      return;
+    }
+    const { branchRef, suggestedDirectory } = params.arguments;
+    const ids = [remote.oid, ...Array.from({ length: updated ? 78 : 20 }, (_, i) => 'c' + i),
+      topic.oid, ...Array.from({ length: 15 }, (_, i) => 'p' + i), primary.oid];
+    const commits = ids.map((id, i) => ({ id, short: id, subject: id, parents: ids.slice(i + 1, i + 2) }));
+    const worktrees = [primary, topic].map(branch => ({
+      name: branch.name, path: '/' + branch.name, branch: branch.name, head: branch.oid,
+      active: suggestedDirectory === '/' + branch.name, changes: { total: 0 }
+    }));
+    reply({
+      repo: 'main', root: '/main', mainline: primary, branches: [primary, topic, remote], worktrees,
+      commits: branchRef ? commits.filter(c => c.id === primary.oid) : commits, selectedBranch: branchRef
+    });
+  };
+  frame.srcdoc = html;
+  const get = selector => frame.contentDocument.querySelector(selector);
+  const waitFor = async check => {
+    for (let i = 0; i < 100 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+    if (!check()) throw new Error('Panel did not reach ' + check.toString());
+  };
+  function sample() {
+    const marker = get('.current-worktree.selected-worktree');
+    const rect = marker?.getBoundingClientRect();
+    return {
+      all: !get('#branch-filter').value && Boolean(get('.remote-ref')) && Boolean(get('[data-branch-ref="refs/heads/main"]')),
+      scope: get('.repo-scope')?.textContent,
+      current: marker?.textContent,
+      visible: Boolean(rect && rect.top >= get('.header').getBoundingClientRect().bottom && rect.bottom <= frame.contentWindow.innerHeight)
+    };
+  }
+  try {
+    await waitFor(() => release && get('.fetching'));
+    result.cached = sample();
+    release();
+    await waitFor(() => get('.fetch-status time') && !get('.fetching'));
+    result.fetched = sample();
+    for (const cwd of ['/topic', '/main']) {
+      const input = get('#branch-filter');
+      input.value = 'main';
+      input.dispatchEvent(new Event('change'));
+      await waitFor(() => !get('#branch-filter').disabled && get('#branch-filter').value.startsWith('main'));
+      frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+        params: { structuredContent: { cwd } } }, '*');
+      await waitFor(() => get('.fetching'));
+      result[cwd === '/topic' ? 'reopened' : 'changedChat'] = sample();
+      frame.contentWindow.scrollTo(0, 0);
+      release();
+      await waitFor(() => !get('.fetching'));
+    }
+    result.afterManualScroll = frame.contentWindow.scrollY;
+  } catch (error) {
+    result.error = error.message;
+  }
+  document.body.textContent = JSON.stringify(result);
+}
+
+test('opening uses all branches and keeps the active marker visible across fetches unless the user scrolls', t => {
+  if (!existsSync(chrome)) return t.skip('Set CHROME_BIN to a Chrome or Chromium executable');
+  const panel = JSON.stringify(panelHtml().replace('<html>', '<html lang="en">')).replaceAll('<', '\\u003c');
+  const result = browserResult(t, `<!doctype html><body><iframe width="350" height="600"></iframe><script>(${exerciseOpening})(${panel});</script></body>`);
+  const topic = { all: true, scope: '· All branches', current: 'topic', visible: true };
+  assert.deepEqual(result, { cached: topic, fetched: topic, reopened: topic,
+    changedChat: { ...topic, current: 'main' }, afterManualScroll: 0 });
 });

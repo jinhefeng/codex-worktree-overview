@@ -7,6 +7,10 @@
     '仓库或 worktree 的本机路径': 'Local repository or worktree path',
     '打开仓库': 'Open repository', '请先打开仓库。': 'Open a repository first.',
     '相对主线': 'vs. mainline', '无本地主线': 'No local mainline', '远程': 'Remote',
+    '远程分支': 'Remote branches', '暂无远程分支': 'No remote branches', '分支视图': 'Branch views',
+    '未关联本地分支': 'No local tracking branch',
+    '落后提交': 'Incoming', '查看落后提交': 'View incoming commits', '查看远程历史': 'View remote history',
+    '共同祖先': 'Merge base', '本地已包含此远程分支的全部提交。': 'All commits on this remote branch are already local.',
     '已提交未推送': 'Unpushed commits', '远程有更新': 'Remote updates', '双方分叉': 'Diverged',
     '已同步': 'In sync', '未关联远程分支': 'No remote upstream', '远程分支不存在': 'Remote branch missing',
     '远程状态未知': 'Remote status unknown', '未关联远程分支，仅作比较': 'No upstream · comparison only',
@@ -122,6 +126,9 @@
       'count.changes': ({ count }) => `${count} ${count === 1 ? 'change' : 'changes'}`,
       'count.fileChanges': ({ count }) => `${count} ${count === 1 ? 'file changed' : 'files changed'}`,
       'timestamp.updated': ({ date }) => `Updated ${date}`,
+      'branch.pair': ({ local, name, ahead, behind }) => `${local} vs. ${name} · ↑${ahead} ahead · ↓${behind} behind`,
+      'branch.behindOnly': ({ local, name, behind }) =>
+        `${behind} ${behind === 1 ? 'commit' : 'commits'} on ${name} missing from ${local}`,
       'worktree.detailsTitle': ({ name }) => `Worktree details · ${name}`,
       'worktree.divergence': ({ target, ahead, behind }) =>
         `Compared with ${target}, this worktree is ↑ ${ahead} ${ahead === 1 ? 'commit' : 'commits'} ahead and ↓ ${behind} ${behind === 1 ? 'commit' : 'commits'} behind.`,
@@ -157,6 +164,8 @@
       'count.changes': ({ count }) => `${count} 个改动`,
       'count.fileChanges': ({ count }) => `${count} 个文件有改动`,
       'timestamp.updated': ({ date }) => `更新于 ${date}`,
+      'branch.pair': ({ local, name, ahead, behind }) => `${local} 相对 ${name} · 领先 ↑${ahead} · 落后 ↓${behind}`,
+      'branch.behindOnly': ({ local, name, behind }) => `${name} 上有 ${behind} 条提交尚未进入 ${local}`,
       'worktree.detailsTitle': ({ name }) => `工作区详情 · ${name}`,
       'worktree.divergence': ({ target, ahead, behind }) =>
         `与 ${target} 相比，当前工作区 ↑ 领先 ${ahead} 个提交，↓ 落后 ${behind} 个提交。`,

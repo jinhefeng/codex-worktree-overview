@@ -15,8 +15,10 @@
 ### Features
 
 - Explore local branches, remote-tracking branches, and commit relationships in one graph, with `main` as the default main line.
+- The panel opens in **All branches** and scrolls to the current chat’s worktree. Opening a worktree by path locates that worktree in the same view.
 - Opening the panel or a repository and clicking **Refresh** show local data first, then run `git fetch` in the background. The graph, branch counts, and worktree cards update together.
 - Each card shows file changes separately from commit status. ↑ counts commits unique to the worktree and ↓ counts commits unique to the comparison branch. The first row compares with the local mainline. The second compares with the remote upstream, including on the mainline itself.
+- Choose **Remote branches** beside the branch filter to browse remote history. For paired branches, switch between local history, remote history, and **Incoming**. Clicking the remote counts on a worktree with incoming changes opens just those commits. Click a commit to inspect its files.
 - See each worktree beside its branch and HEAD commit, with the workspace for the current chat highlighted.
 - Keep all worktree cards available while browsing a single branch; click a worktree card or graph marker to switch the plugin's graph view to that worktree's branch.
 - Open a worktree card to inspect changed files, its HEAD commit, and linked Codex chats.
@@ -75,8 +77,10 @@ codex plugin marketplace remove local-worktree-tools
 ### 功能
 
 - 在同一张图中查看本地分支、远端跟踪分支和提交关系，默认以 `main` 为主线。
+- 打开面板时默认显示「全部分支」，自动定位到当前聊天所在工作区。手动输入 worktree 路径打开时，会在同一视图中定位到指定工作区。
 - 打开面板、打开仓库或点击「刷新」时，先显示本地数据，再在后台执行 `git fetch`。完成后一起更新提交图、分支统计和工作区卡片。
 - 卡片分开显示文件改动和提交状态。↑ 表示工作区独有的提交数，↓ 表示对比分支独有的提交数。第一行对比本地主线，第二行对比远程跟踪分支。主线工作区同样展示远程差异。
+- 点击分支筛选旁的「远程分支」查看远程历史。有对应本地分支时，可在本地历史、远程历史和「落后提交」之间切换。点击工作区卡片上的远程差值可直达落后提交，再点任一提交查看改动文件。
 - 将工作区标记放在对应提交和分支旁，并突出显示当前会话的工作区。
 - 查看单个分支时仍保留全部工作区卡片；点击卡片或图中的工作区标记，可将插件提交图切换到该工作区的分支。
 - 展开工作区卡片查看改动文件、HEAD 提交和关联的 Codex 会话。

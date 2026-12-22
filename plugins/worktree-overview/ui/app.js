@@ -12,7 +12,7 @@ let formatters = {};
 const state = {
   data: null, directory: '', branchRef: '', loading: false, editing: false, search: '',
   notice: '', error: false, manualDirectory: false, bootstrapping: false, workspacesCollapsed: true,
-  locatedTreePath: '', fetchStatus: null
+  locatedTreePath: '', fetchStatus: null, remotesOpen: false
 };
 let detailSession;
 const icons = {
@@ -151,7 +151,13 @@ function drawGraph(graph, node, width, currentHead = false) {
 
 function registeredRefs(data, branch) {
   const byCommit = new Map();
-  for (const ref of branch ? [branch] : data.branches) {
+  const visible = branch ? [branch] : data.branches;
+  if (branch && data.comparison && !data.comparison.behindOnly) {
+    const other = branch.kind === 'remote' ? data.comparison.localRef : data.comparison.remoteRef;
+    const counterpart = data.branches.find(item => item.ref === other);
+    if (counterpart && counterpart.oid !== branch.oid) visible.push(counterpart);
+  }
+  for (const ref of visible) {
     const refs = byCommit.get(ref.oid) || [];
     refs.push(ref);
     byCommit.set(ref.oid, refs);
@@ -193,7 +199,7 @@ function worktreesForView(data) {
   if (!branch) return trees;
   return trees.filter(({ tree }) =>
     (tree.detached && tree.head === branch.oid) ||
-    (branch.kind === 'remote' && (tree.upstream === branch.ref || tree.upstream === branch.name)) ||
+    (branch.kind === 'remote' && (tree.upstream === branch.ref || checkoutRef(tree) === data.comparison?.localRef)) ||
     (branch.kind !== 'remote' && checkoutRef(tree) === (branch.ref || 'refs/heads/' + branch.name))
   );
 }
@@ -206,17 +212,32 @@ function selectionMarkup() {
     '<button class="btn primary" id="open-repo" type="button">打开仓库</button></div></div>';
 }
 
-function comparisonRow(target, counts, remote = false) {
+function viewAttributes(ref, localRef = '', behindOnly = false) {
+  return ' data-view-branch="' + escapeHtml(ref) + '"' +
+    (localRef ? ' data-local-ref="' + escapeHtml(localRef) + '"' : '') +
+    (behindOnly ? ' data-behind-only' : '') + (state.loading ? ' disabled' : '');
+}
+
+function remoteLink(tree) {
+  const remote = tree.remote;
+  if (!remote?.name || remote.state === 'missing') return '';
+  return viewAttributes('refs/remotes/' + remote.name, checkoutRef(tree), remote.behind > 0);
+}
+
+function comparisonRow(target, counts, tree) {
   const { ahead, behind } = counts || {};
   const known = Number.isInteger(ahead) && Number.isInteger(behind);
   const description = escapeHtml(known ? i18n.format('worktree.divergence', { target, ahead, behind }) : target);
-  const label = remote
+  const label = tree
     ? i18n.text('远程') + ' <span class="mono truncate">' + escapeHtml(target) + '</span>'
     : i18n.text('相对主线');
-  return '<div class="' + (remote ? 'tree-remote' : 'tree-divergence') + '" title="' + description + '">' +
+  const link = tree && remoteLink(tree);
+  const action = link ? i18n.text(behind ? '查看落后提交' : '查看远程历史') + ' · ' : '';
+  return (link ? '<button type="button"' + link : '<div') + ' class="' + (tree ? 'tree-remote' : 'tree-divergence') +
+    '" title="' + action + description + '">' +
     '<span class="comparison-label">' + label + '</span> ' +
     (known ? '<span class="mono comparison-count" role="img" aria-label="' + description + '">↑' + ahead + ' ↓' + behind + '</span>' :
-      '<span>—</span>') + '</div>';
+      '<span>—</span>') + (link ? '</button>' : '</div>');
 }
 
 function remoteLabel(remote) {
@@ -232,7 +253,7 @@ function worktreeStatus(tree, main, changeText) {
   const local = main && main.kind !== 'remote'
     ? comparisonRow(main.name, tree.divergence)
     : '<span>' + i18n.text('无本地主线') + '</span>';
-  const relation = remote?.name ? comparisonRow(remote.name, remote, true) : '';
+  const relation = remote?.name ? comparisonRow(remote.name, remote, tree) : '';
   return '<div class="tree-state">' +
     '<span class="' + (tree.changes?.total ? 'dirty' : tree.changes ? 'clean' : '') + '">' + changeText + '</span>' +
     '<span class="sync-state sync-' + escapeHtml(remote?.state) + '">' + remoteLabel(remote) + '</span></div>' +
@@ -246,9 +267,10 @@ function compactWorkspace(tree) {
   const status = changes ? i18n.format('count.changes', { count: changes }) : i18n.text(changes === 0 ? '无改动' : '状态未知');
   const remote = tree.remote;
   const counts = Number.isInteger(remote?.ahead) && Number.isInteger(remote?.behind)
-    ? '<span class="summary-count sync-' + escapeHtml(remote.state) + '" title="' +
+    ? '<button type="button"' + remoteLink(tree) + ' class="summary-count sync-' + escapeHtml(remote.state) + '" title="' +
+      i18n.text(remote.behind ? '查看落后提交' : '查看远程历史') + ' · ' +
       escapeHtml(i18n.format('worktree.divergence', { ...remote, target: remote.name })) + '">' +
-      i18n.text('远程') + ' <span class="mono">↑' + remote.ahead + ' ↓' + remote.behind + '</span></span>' : '';
+      i18n.text('远程') + ' <span class="mono">↑' + remote.ahead + ' ↓' + remote.behind + '</span></button>' : '';
   const title = [tree.name, branch, status, remote?.name, remoteLabel(remote), tree.path].filter(Boolean).join(' · ');
   return '<div class="workspace-summary" title="' + escapeHtml(title) + '">' +
     '<span class="workspace-summary-label workspace-summary-current">' + icon('folder') + '<span>' + i18n.text('当前') + '</span></span>' +
@@ -349,8 +371,8 @@ function commitRefGroups(refs, entries, main, data) {
   const remaining = new Set(entries);
   const groups = [];
   function priority(items, fallback) {
-    if (items.some(({ tree }) => tree.active)) return 0;
-    if (items.some(({ tree }) => tree.path === state.locatedTreePath)) return 1;
+    if (items.some(({ tree }) => tree.path === state.locatedTreePath)) return 0;
+    if (items.some(({ tree }) => tree.active)) return 1;
     return fallback;
   }
   for (const ref of refs) {
@@ -384,7 +406,7 @@ function commitRows(data, refs, commits, visibleWorktrees, main, rowGroups, merg
     atCommit.push({ tree, index });
     treesByHead.set(tree.head, atCommit);
   });
-  const unattached = withoutHead.length ? '<section class="unattached-worktrees" aria-label="当前图中没有 HEAD 节点的工作区">' +
+  const unattached = withoutHead.length && selectedBranch(data)?.kind !== 'remote' ? '<section class="unattached-worktrees" aria-label="当前图中没有 HEAD 节点的工作区">' +
     '<strong>当前图中没有 HEAD 节点</strong>' + withoutHead.map(({ tree, index }) =>
     '<button class="unattached-link" type="button" data-tree-detail="' + index + '">' +
     icon('folder') + escapeHtml(tree.name) + '<span class="muted">· ' +
@@ -396,14 +418,16 @@ function commitRows(data, refs, commits, visibleWorktrees, main, rowGroups, merg
     const labels = groups.length ? '<div class="row-refs" aria-label="分支与工作区">' + groups[0].markup +
       (count ? '<button type="button" class="refs-more" data-more-refs="' + index + '" aria-haspopup="dialog" aria-label="' +
         escapeHtml(i18n.format('commit.refsAtCommit', { count: groups.length })) + '">+' + count + '</button>' : '') + '</div>' : '';
-    return '<div class="row"><div class="graph"></div><div class="commit-cell">' +
+    const base = data.comparison?.bases?.includes(commit.id) ? '<span class="pill">共同祖先</span>' : '';
+    return '<div class="row"><div class="graph"></div><div class="commit-cell">' + base +
       '<button class="commit-link" type="button" data-commit="' + index + '" aria-haspopup="dialog" title="' +
       escapeHtml(commit.subject + ' · ' + commit.author + ' · ' + commit.short) + '"><span class="subject truncate">' +
       escapeHtml(commit.subject || i18n.text('无提交说明')) + '</span></button>' + mergeMarker(commit, merges.get(commit.id) || [], index) + '</div>' +
       labels + '<span class="hash mono">' + escapeHtml(commit.short) + '</span><span class="date mono">' +
       shortDate(commit.time) + '</span></div>';
   }).join('');
-  const empty = commits.length ? '' : '<p class="single-label">这个分支范围内暂无提交。</p>';
+  const empty = commits.length ? '' : '<p class="single-label">' +
+    (data.comparison?.behindOnly ? '本地已包含此远程分支的全部提交。' : '这个分支范围内暂无提交。') + '</p>';
   return unattached + rows + empty;
 }
 
@@ -592,7 +616,12 @@ function branchActivityMarkup(data, branch) {
   const raw = worktreeEvents.flatMap(event => event.raw || []);
   if (entered) raw.push(entered);
   raw.sort((a, b) => a.time - b.time);
+  const targetRef = remote ? branch.ref : branch.remoteRef;
+  const comparedLocal = data.comparison?.remoteRef === targetRef ? data.comparison.localRef : '';
+  const remoteHistory = targetRef && data.branches.some(item => item.ref === targetRef)
+    ? '<button class="btn" type="button"' + viewAttributes(targetRef, remote ? comparedLocal : branch.ref) + '>查看远程历史</button>' : '';
   return '<p class="subject mono">' + escapeHtml(branch.name) + ' <span class="muted">' + escapeHtml(shortHash(branch.oid)) + '</span></p>' +
+    remoteHistory +
     '<h2>进入主线</h2>' + outcome +
     '<h2>当前检出</h2>' + (trees.length ? '<ul class="operation-list">' + trees.map(tree =>
       '<li class="operation-item"><strong>' + escapeHtml(tree.name) + '</strong><p class="path">' + escapeHtml(tree.path) + '</p></li>').join('') + '</ul>'
@@ -644,6 +673,51 @@ function fetchStatusMarkup(status) {
   return parts.join('');
 }
 
+function remoteListMarkup(data) {
+  if (!state.remotesOpen) return '';
+  const trees = new Map(data.worktrees.map(tree => [checkoutRef(tree), tree]));
+  const locals = new Map();
+  for (const branch of data.branches) {
+    if (!branch.remoteRef) continue;
+    const matches = locals.get(branch.remoteRef) || [];
+    matches.push(branch);
+    locals.set(branch.remoteRef, matches);
+  }
+  const rows = data.branches.filter(branch => branch.kind === 'remote').flatMap(remote =>
+    (locals.get(remote.ref) || [null]).map(local => {
+      const counts = trees.get(local?.ref)?.remote;
+      const delta = Number.isInteger(counts?.behind)
+        ? '<span class="mono sync-' + escapeHtml(counts.state) + '">↑' + counts.ahead + ' ↓' + counts.behind + '</span>' : '';
+      const localName = local ? i18n.text('本地') + ' ' + local.name : i18n.text('未关联本地分支');
+      const selected = remote.ref === data.selectedBranch && (!local || local.ref === data.comparison?.localRef);
+      return '<button type="button" class="remote-item"' + viewAttributes(remote.ref, local?.ref) +
+        ' aria-pressed="' + selected + '" title="' + escapeHtml(remote.name + ' · ' + localName) + '">' +
+        '<span class="mono truncate">' + escapeHtml(remote.name) + '</span>' +
+        '<span class="muted truncate">' + escapeHtml(localName) + '</span>' + delta + '</button>';
+    }));
+  return '<div class="remote-list" id="remote-list" role="group" aria-label="远程分支">' +
+    (rows.join('') || '<span class="single-label">暂无远程分支</span>') + '</div>';
+}
+
+function branchViewsMarkup(data, branch) {
+  const pair = data.comparison;
+  if (!pair || !branch) return '';
+  const local = data.branches.find(item => item.ref === pair.localRef);
+  const remote = data.branches.find(item => item.ref === pair.remoteRef);
+  if (!local || !remote) return '';
+  const known = Number.isInteger(pair.behind);
+  const button = (target, label, behindOnly = false) => {
+    const selected = branch.ref === target.ref && pair.behindOnly === behindOnly;
+    return '<button type="button" class="branch-view"' + viewAttributes(target.ref, local.ref, behindOnly) +
+      ' aria-pressed="' + selected + '" title="' + escapeHtml(target.name) + '">' + label + '</button>';
+  };
+  const named = (label, item) => i18n.text(label) + ' <span class="mono truncate">' + escapeHtml(item.name) + '</span>';
+  return '<div class="branch-views" role="group" aria-label="分支视图">' +
+    button(local, named('本地', local)) + button(remote, named('远程', remote)) +
+    (known ? button(remote, i18n.text('落后提交') + ' <strong>' + pair.behind + '</strong>', true) : '') +
+    '</div>';
+}
+
 function render() {
   const data = state.data;
   const locateLabel = i18n.text('切换到当前聊天');
@@ -651,7 +725,8 @@ function render() {
     ? '<button class="btn primary" id="locate-current" type="button" title="' + locateLabel + '" aria-label="' + locateLabel +
       '"' + (state.loading ? ' disabled' : '') + '>' + icon('locate') + '<span class="label">' + locateLabel + '</span></button>'
     : '';
-  const repo = data ? '<span class="repo-name mono truncate" title="' + escapeHtml(data.root) + '">' + escapeHtml(data.repo) + '</span>' : '<span>本机 Git 仓库</span>';
+  const repo = data ? '<span class="repo-name mono truncate" title="' + escapeHtml(data.root) + '">' + escapeHtml(data.repo) + '</span>' +
+    (!state.branchRef ? '<span class="repo-scope">· ' + i18n.text('全部分支') + '</span>' : '') : '<span>本机 Git 仓库</span>';
   app.innerHTML = '<header class="header"><div class="header-row"><div class="title"><span class="brand">' + icon('worktree') + '</span><div class="title-text">' +
     '<h1>Worktree 总览</h1><div class="repo-line">' + repo + '</div></div></div>' +
     '<div class="controls">' + locate + '<button class="btn" id="choose-repo" aria-expanded="' + state.editing + '" title="仓库" aria-label="选择仓库">' +
@@ -679,7 +754,7 @@ function render() {
         return;
       }
       state.manualDirectory = true;
-      refresh({ directory: pathInput.value, branchRef: '', fetchRemote: true });
+      openOverview(pathInput.value);
     };
     document.querySelector('#open-repo').onclick = open;
     pathInput.onkeydown = event => {
@@ -694,6 +769,7 @@ function render() {
   const currentHead = data.worktrees.find(tree => tree.active)?.head;
   const main = mainline(data);
   const graph = graphRows(commits, main?.oid);
+  if (i18n.language() === 'en') graph.width = Math.max(46, graph.width);
   const byHash = new Map(commits.map((item, index) => [item.id, { ...graph.rows[index], short: item.short }]));
   const branch = selectedBranch(data);
   const refs = registeredRefs(data, branch);
@@ -705,10 +781,10 @@ function render() {
     if (!events.some(item => updateKey(item) === updateKey(event))) events.push(event);
     merges.set(event.oid, events);
   }
-  const branchOption = item => item.name + ' · ' + i18n.text(item.kind === 'remote' ? '远端' : '本地');
+  const branchOption = item => item.name + ' · ' + i18n.text(item.kind === 'remote' ? '远程' : '本地');
   const filteredOptions = data.branches.map(item => '<option value="' + escapeHtml(branchOption(item)) + '"></option>').join('');
   const branchValue = branch ? branchOption(branch) : '';
-  const dirty = trees.filter(({ tree }) => tree.changes?.total).length;
+  const dirty = data.worktrees.filter(tree => tree.changes?.total).length;
   const activeTree = data.worktrees.find(tree => tree.active);
   const localBranches = data.branches.filter(item => item.kind !== 'remote').length;
   const remoteBranches = data.branches.filter(item => item.kind === 'remote').length;
@@ -727,6 +803,17 @@ function render() {
       name: main.name, local: localBranches, remote: remoteBranches, unmerged: openCount
     });
   }
+  if (data.comparison) {
+    const pair = data.comparison;
+    const local = pair.localRef.slice('refs/heads/'.length);
+    const summary = Number.isInteger(pair.behind)
+      ? i18n.format(pair.behindOnly ? 'branch.behindOnly' : 'branch.pair', { ...pair, local })
+      : i18n.text('远程状态未知');
+    branchSummary = branch?.kind === 'local' && branch.ref !== main?.ref ? summary + ' · ' + branchSummary : summary;
+    if (pair.inferred) branchSummary += ' · ' + i18n.text('未关联远程分支，仅作比较');
+  } else if (branch?.kind === 'remote') {
+    branchSummary = i18n.text('未关联本地分支') + ' · ' + branchSummary;
+  }
   const collapsed = state.workspacesCollapsed;
   const workspaceCards = worktreeRows(data, byHash);
   const dirtySummary = i18n.format('worktrees.withChanges', { count: dirty });
@@ -734,7 +821,7 @@ function render() {
     ? '<div class="history-more"><button class="btn" id="load-older" type="button"' + (state.loading ? ' disabled' : '') + '>加载更早提交</button></div>' : '';
   document.querySelector('#content').innerHTML =
     '<section class="workspace-section" aria-label="工作区"><div class="section-label"><button class="section-toggle" id="toggle-workspaces" type="button" aria-controls="worktree-cards" aria-expanded="' + !collapsed + '">' +
-    '<span class="chevron' + (collapsed ? '' : ' expanded') + '" aria-hidden="true">›</span><h2>工作区 <span class="muted">' + trees.length + '</span></h2>' +
+    '<span class="chevron' + (collapsed ? '' : ' expanded') + '" aria-hidden="true">›</span><h2>工作区 <span class="muted">' + data.worktrees.length + '</span></h2>' +
     '<span class="toggle-label">' + (collapsed ? '展开' : '收起') + '</span></button>' +
     (collapsed && activeTree ? compactWorkspace(activeTree) : '<small class="workspace-total">' + (dirty ? dirtySummary : '均无未提交改动') + '</small>') + '</div>' +
     '<div class="worktrees" id="worktree-cards"' + (collapsed ? ' hidden' : '') + '>' + (workspaceCards || '<p class="single-label">当前分支没有关联工作区。</p>') + '</div></section>' +
@@ -743,7 +830,10 @@ function render() {
     '<div class="filters"><input type="search" id="search" class="field search-field" placeholder="找工作区、提交或 SHA" aria-label="搜索提交和工作区" value="' + escapeHtml(state.search) + '">' +
     '<div class="branch-control"><label class="branch-filter"><span>分支</span><input id="branch-filter" class="field" list="branch-options" value="' + escapeHtml(branchValue) + '" placeholder="全部分支" aria-label="筛选分支" autocomplete="off"' + (state.loading ? ' disabled' : '') + '>' +
     '<datalist id="branch-options">' + filteredOptions + '</datalist></label>' +
+    '<button class="btn" id="remote-branches" type="button" aria-expanded="' + state.remotesOpen + '"' +
+    (state.loading ? ' disabled' : '') + '>' + i18n.text('远程分支') + ' ' + remoteBranches + '</button>' +
     '<button class="btn" id="all-branches" type="button"' + (!branch ? ' hidden' : '') + (state.loading ? ' disabled' : '') + '>全部</button></div></div>' +
+    remoteListMarkup(data) + branchViewsMarkup(data, branch) +
     '<div class="branch-summary"><span>' + escapeHtml(branchSummary) + '</span></div>' +
     '<div class="history-scroll"><div class="history-grid">' +
     '<div class="column-head"><span class="graph-head">图</span><span style="flex:1">提交</span><span class="column-meta"><span>SHA</span><span class="column-date-label"> · 日期</span></span></div>' +
@@ -760,10 +850,12 @@ function render() {
     render();
     document.querySelector('#toggle-workspaces')?.focus({ preventScroll: true });
   };
-  document.querySelector('#all-branches').onclick = () => {
-    state.branchRef = '';
-    refresh({ branchRef: '', offset: 0 });
+  document.querySelector('#remote-branches').onclick = () => {
+    state.remotesOpen = !state.remotesOpen;
+    render();
+    document.querySelector('#remote-branches').focus({ preventScroll: true });
   };
+  document.querySelector('#all-branches').onclick = () => showBranch('');
   document.querySelector('#branch-filter').addEventListener('change', event => {
     const value = event.target.value.trim();
     if (!value) return;
@@ -773,9 +865,7 @@ function render() {
       event.target.value = branchValue;
       return;
     }
-    const checkedOut = data.worktrees.find(tree => checkoutRef(tree) === choice.ref);
-    state.locatedTreePath = checkedOut?.path || '';
-    refresh({ branchRef: choice.ref || choice.name, offset: 0 });
+    showBranch(choice.ref || choice.name);
   });
   document.querySelector('#load-older')?.addEventListener('click', () => refresh({
     branchRef: state.branchRef, offset: data.nextOffset, append: true
@@ -869,11 +959,43 @@ function render() {
   applySearch();
 }
 
+async function showBranch(branchRef, localRef = '', behindOnly = false) {
+  if (state.loading) return;
+  if (detailDialog.open) detailDialog.close();
+  state.remotesOpen = false;
+  const previous = state.locatedTreePath;
+  if (branchRef) state.locatedTreePath = state.data.worktrees.find(tree => checkoutRef(tree) === (localRef || branchRef))?.path || '';
+  await refresh({ branchRef, view: { localRef, behindOnly } });
+  if (state.error) {
+    state.locatedTreePath = previous;
+    render();
+    return;
+  }
+  const history = app.querySelector('.history');
+  if (history.getBoundingClientRect().top < app.querySelector('.header').offsetHeight ||
+      history.querySelector('.column-head').getBoundingClientRect().bottom > window.innerHeight) {
+    history.scrollIntoView({ block: 'start' });
+  }
+  (history.querySelector('.branch-view[aria-pressed="true"]') || history.querySelector('#branch-filter'))
+    .focus({ preventScroll: true });
+}
+
+function bindBranchViews(container) {
+  container.querySelectorAll('[data-view-branch]').forEach(element => {
+    const { viewBranch, localRef } = element.dataset;
+    element.onclick = () => showBranch(viewBranch, localRef, element.hasAttribute('data-behind-only'));
+  });
+}
+
 function bindRefActions(container, data) {
+  bindBranchViews(container);
   const branchByRef = new Map(data.branches.map(branch => [branch.ref, branch]));
   container.querySelectorAll('[data-branch-detail]').forEach(element => {
     const branch = branchByRef.get(element.dataset.branchDetail);
-    if (branch) element.onclick = () => showDetail('分支操作记录', branchActivityMarkup(data, branch), element);
+    if (branch) element.onclick = () => {
+      showDetail('分支操作记录', branchActivityMarkup(data, branch), element);
+      bindBranchViews(detailBody);
+    };
   });
   container.querySelectorAll('[data-tree-detail]').forEach(element => {
     const tree = data.worktrees[Number(element.dataset.treeDetail)];
@@ -958,14 +1080,8 @@ function openWorkspace(tree, trigger) {
   });
 }
 
-function scrollToLocation(focus = false) {
-  const tree = state.data?.worktrees.find(item => item.active);
-  if (!tree) return;
-  if (state.locatedTreePath !== tree.path) {
-    state.locatedTreePath = tree.path;
-    render();
-  }
-  scrollToWorktree(tree.path, focus);
+function openOverview(directory = '') {
+  return refresh({ directory, branchRef: '', locate: true, fetchRemote: true });
 }
 
 function scrollToWorktree(path, focus = false) {
@@ -993,6 +1109,7 @@ async function selectWorkspace(index, focus = false) {
   const ref = checkoutRef(tree);
   const branch = ref ? state.data.branches.find(item => item.ref === ref) : null;
   const branchRef = branch?.ref || '';
+  state.remotesOpen = false;
   if (detailDialog.open) detailDialog.close();
   if (branchRef !== state.branchRef) {
     const previousPath = state.locatedTreePath;
@@ -1081,7 +1198,7 @@ async function switchToCurrentChat() {
       return;
     }
     state.loading = false;
-    await refresh({ directory: '', branchRef: '', locate: true });
+    await openOverview();
   } catch (error) {
     state.loading = false;
     state.notice = error.message;
@@ -1116,12 +1233,22 @@ async function openCommit(commit, trigger, mergeTrigger = false) {
   i18n.apply(detailBody.querySelector('#commit-files'));
 }
 
-function readOverview(directory, hostDirectory, branchRef, offset = 0) {
+function readOverview(directory, hostDirectory, branchRef, offset = 0, view = state.data?.comparison) {
   return read('read_worktree_overview', {
     ...(directory ? { directory } : {}),
     ...(hostDirectory ? { suggestedDirectory: hostDirectory } : {}),
-    branchRef, offset
+    branchRef, offset,
+    ...(branchRef && view?.localRef ? { localRef: view.localRef, behindOnly: Boolean(view.behindOnly) } : {})
   });
+}
+
+function sameHistory(previous, next) {
+  if (previous.selectedBranch !== next.selectedBranch) return false;
+  if (!previous.comparison?.behindOnly) return true;
+  const { localRef, remoteRef } = previous.comparison;
+  if (!next.comparison?.behindOnly || next.comparison.localRef !== localRef) return false;
+  const tip = (data, ref) => data.branches.find(branch => branch.ref === ref)?.oid;
+  return tip(previous, localRef) === tip(next, localRef) && tip(previous, remoteRef) === tip(next, remoteRef);
 }
 
 function renderAfterFetch() {
@@ -1142,7 +1269,8 @@ function renderAfterFetch() {
   replacement.focus({ preventScroll: true });
 }
 
-async function updateRemotes(request) {
+async function updateRemotes(request, openingPath) {
+  const openingScroll = window.scrollY;
   let result;
   try {
     result = await read('fetch_worktree_remotes', { directory: request.root });
@@ -1169,7 +1297,13 @@ async function updateRemotes(request) {
   }
   if (state.fetchStatus !== request) return;
   state.fetchStatus = { ...result, lastSuccess: result.lastSuccess || request.lastSuccess };
+  // New commits can move the checkout by many rows. Follow it only while the
+  // user is still at the initial position and hasn't started navigating.
+  const follow = openingPath && state.locatedTreePath === openingPath && !state.branchRef &&
+    !state.loading && !state.search && !state.editing && !state.remotesOpen && !detailDialog.open &&
+    document.activeElement === document.body && window.scrollY === openingScroll;
   renderAfterFetch();
+  if (follow) scrollToWorktree(openingPath);
 }
 
 let foregroundRead;
@@ -1181,19 +1315,25 @@ function refresh(options) {
 
 async function loadView({
   directory = state.directory, branchRef = state.branchRef, offset = 0,
-  locate = false, append = false, fetchRemote = false
+  locate = false, append = false, fetchRemote = false, view
 } = {}) {
   const hostDirectory = seedDirectory;
   const previousData = state.data;
-  let located = false;
+  let openingPath = '';
   state.loading = true;
   state.error = false;
   state.notice = '';
   render();
   try {
-    const data = await readOverview(directory, hostDirectory, branchRef, offset);
+    let data = await readOverview(directory, hostDirectory, branchRef, offset, view);
+    if (append && previousData && !sameHistory(previousData, data)) {
+      // A fetch or local commit can change both endpoints while paging through incoming commits.
+      data = await readOverview(directory, hostDirectory, branchRef, 0, view);
+      append = false;
+    }
     if (state.data?.root !== data.root) {
       state.fetchStatus = null;
+      state.remotesOpen = false;
       fetchRemote = true;
       state.search = '';
       state.locatedTreePath = '';
@@ -1209,9 +1349,12 @@ async function loadView({
     state.directory = directory;
     state.branchRef = data.selectedBranch || '';
     state.notice = data.notice || '';
-    const active = data.worktrees.find(item => item.active);
-    if (locate && active) {
-      located = true;
+    if (locate) {
+      state.remotesOpen = false;
+      state.search = '';
+      const active = data.worktrees.find(item => item.active);
+      openingPath = (directory && data.openedWorktree) || active?.path || data.openedWorktree || '';
+      state.locatedTreePath = openingPath;
     }
     state.editing = false;
   } catch (error) {
@@ -1221,17 +1364,18 @@ async function loadView({
   } finally {
     state.loading = false;
   }
-  if (locate && canUseHostContext() && seedDirectory && seedDirectory !== hostDirectory) {
-    return refresh({ locate: true, branchRef: '', fetchRemote: true });
+  if (canUseHostContext() && seedDirectory && seedDirectory !== hostDirectory) {
+    return openOverview();
   }
-  if (fetchRemote && !state.error) {
+  const fetching = fetchRemote && !state.error;
+  if (fetching) {
     state.fetchStatus = {
       root: state.data.root, state: 'fetching', lastSuccess: state.data.lastFetch || state.fetchStatus?.lastSuccess
     };
-    void updateRemotes(state.fetchStatus);
   }
   render();
-  if (located) scrollToLocation();
+  if (openingPath) scrollToWorktree(openingPath);
+  if (fetching) void updateRemotes(state.fetchStatus, openingPath);
 }
 
 const pending = new Map();
@@ -1246,10 +1390,12 @@ function canUseHostContext() {
 function rememberHostContext(payload) {
   const data = payload?.structuredContent || payload;
   const cwd = data?.cwd;
-  if (typeof cwd !== 'string' || !cwd || cwd.length > 4096 || cwd === seedDirectory) return;
+  if (typeof cwd !== 'string' || !cwd || cwd.length > 4096) return;
+  // A reused panel can receive a new open result for the same chat directory.
+  if (cwd === seedDirectory && state.fetchStatus?.state === 'fetching') return;
   seedDirectory = cwd;
   if (canUseHostContext() && !state.loading && !state.bootstrapping) {
-    refresh({ locate: true, fetchRemote: true });
+    openOverview();
   }
 }
 
@@ -1338,7 +1484,7 @@ async function start() {
       render();
       return;
     }
-    await refresh({ locate: true });
+    await openOverview();
   } catch (error) {
     state.bootstrapping = false;
     state.notice = error.message;
