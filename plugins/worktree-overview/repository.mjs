@@ -12,11 +12,11 @@ const historyFormat = '%H%x00%P%x00%h%x00%at%x00%an%x00%s';
 const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
 Object.assign(gitEnv, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' });
 
-export async function git(directory, args, timeout = 12_000) {
+export async function git(directory, args, timeout = 12_000, env = {}) {
   const { stdout } = await run('git', [
     '-C', directory, '--no-pager', '-c', 'core.fsmonitor=false',
     '-c', 'core.untrackedCache=false', ...args
-  ], { env: gitEnv, maxBuffer: 12 * 1024 * 1024, timeout });
+  ], { env: { ...gitEnv, ...env }, maxBuffer: 12 * 1024 * 1024, timeout });
   return stdout;
 }
 
@@ -147,9 +147,10 @@ function mainlineRef(branches, symbolicHeads) {
   const find = ref => branches.find(branch => branch.ref === ref) || null;
   const priorities = [
     find('refs/heads/main'),
+    ...symbolicHeads.map(ref => find(ref.replace(/^refs\/remotes\/[^/]+\//, 'refs/heads/'))),
+    find('refs/heads/master'),
     find('refs/remotes/origin/main'),
     ...symbolicHeads.map(ref => find(ref)),
-    find('refs/heads/master'),
     ...branches.filter(branch => branch.kind === 'remote' && branch.name.endsWith('/master'))
   ];
   return priorities.find(Boolean) || null;
@@ -192,10 +193,48 @@ async function worktreeRoot(directory) {
   }
 }
 
-async function inspectWorktree(tree, root, mainline, activeRoot, lookup) {
+async function compareCommits(root, head, target, shallow) {
+  if (!head || !target) return;
+  if (head === target) return { ahead: 0, behind: 0 };
+  try {
+    const output = await git(root, ['rev-list', '--left-right', '--count', head + '...' + target, '--']);
+    const match = output.trim().match(/^(\d+)\s+(\d+)$/);
+    if (!match) return;
+    const ahead = Number(match[1]);
+    const behind = Number(match[2]);
+    // Two shallow tips with no visible common ancestor can look like a fork.
+    if (shallow && ahead && behind) await git(root, ['merge-base', head, target]);
+    return { ahead, behind };
+  } catch {
+    // Missing history or a timeout must never be presented as zero divergence.
+  }
+}
+
+async function remoteComparison(tree, { root, mainline, refs, shallow }) {
+  let ref = tree.upstream.startsWith('refs/remotes/') ? tree.upstream : '';
+  const inferred = !ref;
+  // A mainline without an upstream can still be compared. Never invent a tracking relationship.
+  if (!ref && tree.branchRef && tree.branchRef === mainline?.ref) {
+    const origin = 'refs/remotes/origin/' + tree.branch;
+    const matches = [...refs.keys()].filter(key =>
+      key.startsWith('refs/remotes/') && key.split('/').slice(3).join('/') === tree.branch);
+    ref = refs.has(origin) ? origin : matches.length === 1 ? matches[0] : '';
+  }
+  if (!ref) return { state: 'untracked' };
+  const target = refs.get(ref);
+  const remote = { name: ref.slice('refs/remotes/'.length), inferred };
+  if (!target) return { ...remote, state: 'missing' };
+  const counts = await compareCommits(root, tree.head, target.oid, shallow);
+  if (!counts) return { ...remote, state: 'unknown' };
+  const { ahead, behind } = counts;
+  const state = ahead && behind ? 'diverged' : ahead ? 'ahead' : behind ? 'behind' : 'synced';
+  return { ...remote, ...counts, state };
+}
+
+async function inspectWorktree(tree, lookup) {
+  const { root, mainline, activeRoot, shallow } = lookup;
   let realPath = tree.path;
   let changes;
-  let divergence;
   try {
     realPath = await realpath(tree.path);
     const common = await git(realPath, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
@@ -206,15 +245,12 @@ async function inspectWorktree(tree, root, mainline, activeRoot, lookup) {
   } catch {
     // An unavailable checkout can still have a registered commit.
   }
-  if (mainline && tree.head) {
-    const output = (await optionalGit(root, ['rev-list', '--left-right', '--count', mainline.oid + '...' + tree.head])).trim();
-    const match = output.match(/^(\d+)\s+(\d+)$/);
-    if (match) divergence = { behind: Number(match[1]), ahead: Number(match[2]) };
-  }
+  const divergence = mainline?.kind === 'local' ? await compareCommits(root, tree.head, mainline.oid, shallow) : undefined;
+  const remote = await remoteComparison(tree, lookup);
   return {
     ...tree, path: realPath, name: basename(realPath), primary: realPath === root,
     active: realPath === activeRoot,
-    changes, divergence
+    changes, divergence, remote
   };
 }
 
@@ -389,9 +425,9 @@ export async function snapshot(directory, activeDir, branchRef = '', offset = 0)
   const selectedBranch = branchRef
     ? branches.find(branch => branch.ref === branchRef) || branches.find(branch => branch.name === branchRef)
     : null;
-  const refByLocal = new Map(branches.filter(branch => branch.kind === 'local').map(branch => [branch.ref, branch]));
+  const refs = new Map(branches.map(branch => [branch.ref, branch]));
   for (const tree of worktrees) {
-    tree.upstream = refByLocal.get(tree.branchRef)?.upstream || '';
+    tree.upstream = refs.get(tree.branchRef)?.upstream || '';
   }
   const selectedTips = selectedBranch
     ? [selectedBranch.oid]
@@ -407,7 +443,8 @@ export async function snapshot(directory, activeDir, branchRef = '', offset = 0)
     branch.merged = mergedRefs?.has(branch.ref) ? true : mergedRefs && !shallow ? false : null;
   }
   if (selectedBranch) selectedBranch.mergeStatus = await branchMergeStatus(root, selectedBranch, mainline, shallow);
-  const inspectedWorktrees = boundedMap(worktrees, tree => inspectWorktree(tree, root, mainline, activeRoot, repository));
+  const lookup = { root, common: repository.common, mainline, activeRoot, refs, shallow };
+  const inspectedWorktrees = boundedMap(worktrees, tree => inspectWorktree(tree, lookup));
   const historyPromise = tips.length ? git(root, [
     'log', '--topo-order', '--ignore-missing', '--no-show-signature', '-z', '--format=' + historyFormat,
     '--max-count=' + (logLimit + 1), '--skip=' + safeOffset, ...tips, '--'

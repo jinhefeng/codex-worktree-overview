@@ -15,6 +15,8 @@
 ### Features
 
 - Explore local branches, remote-tracking branches, and commit relationships in one graph, with `main` as the default main line.
+- Opening the panel or a repository and clicking **Refresh** show local data first, then run `git fetch` in the background. The graph, branch counts, and worktree cards update together.
+- Each card shows file changes separately from commit status. ↑ counts commits unique to the worktree and ↓ counts commits unique to the comparison branch. The first row compares with the local mainline. The second compares with the remote upstream, including on the mainline itself.
 - See each worktree beside its branch and HEAD commit, with the workspace for the current chat highlighted.
 - Keep all worktree cards available while browsing a single branch; click a worktree card or graph marker to switch the plugin's graph view to that worktree's branch.
 - Open a worktree card to inspect changed files, its HEAD commit, and linked Codex chats.
@@ -48,6 +50,9 @@ Open the plugin panel from a Codex chat in a local project. The plugin uses the 
 
 ### Data and limitations
 
+- The panel fetches from configured Git remotes without prompting for credentials. It updates and prunes remote-tracking branches only. It does not run pull, merge, rebase, push, or checkout, or modify the index or working files.
+- The last successful fetch time records when the plugin last fetched all remotes successfully. If a remote fails, its cached data remains visible with a warning. The timestamp is stored in the local user cache.
+- Without an upstream, the mainline can still be compared with a same-named branch on `origin` or a unique same-named remote branch. The card labels this as a comparison only. No upstream is configured automatically.
 - The plugin reads local Git state, commits, and available reflog entries. Selecting a worktree changes only the plugin's graph view; it does not run `git switch` or change the Codex chat directory.
 - The optional cleanup action runs `git worktree remove` only after explicit confirmation and only for a clean, unlocked worktree that is neither primary nor used by the current chat. It removes the whole worktree directory, including ignored files, and its Git registration; it keeps the branch and commits.
 - It uses the local Codex App Server to read titles and directories of non-archived chats, so it can associate chats with worktrees.
@@ -70,6 +75,8 @@ codex plugin marketplace remove local-worktree-tools
 ### 功能
 
 - 在同一张图中查看本地分支、远端跟踪分支和提交关系，默认以 `main` 为主线。
+- 打开面板、打开仓库或点击「刷新」时，先显示本地数据，再在后台执行 `git fetch`。完成后一起更新提交图、分支统计和工作区卡片。
+- 卡片分开显示文件改动和提交状态。↑ 表示工作区独有的提交数，↓ 表示对比分支独有的提交数。第一行对比本地主线，第二行对比远程跟踪分支。主线工作区同样展示远程差异。
 - 将工作区标记放在对应提交和分支旁，并突出显示当前会话的工作区。
 - 查看单个分支时仍保留全部工作区卡片；点击卡片或图中的工作区标记，可将插件提交图切换到该工作区的分支。
 - 展开工作区卡片查看改动文件、HEAD 提交和关联的 Codex 会话。
@@ -103,6 +110,9 @@ enabled = true
 
 ### 数据与限制
 
+- 插件使用已配置的 Git 远程仓库，获取时不弹窗索要凭据。只更新远程跟踪分支并清理远程已删除的跟踪引用，不自动拉取合并、变基、推送或切换分支，不改动暂存区和工作区文件。
+- 「上次成功获取远程信息」记录插件最近一次成功获取全部远程仓库的时间，保存在本机用户缓存中。获取失败时保留对应仓库的已有数据，并提示数据可能过期。
+- 主线未关联上游时，优先与 `origin` 上的同名分支比较，否则只在同名远程分支唯一时比较。卡片会注明仅作比较，插件不会自动设置上游。
 - 选择工作区只切换插件中的提交图视图，不会执行 `git switch`，也不会修改 Codex 聊天目录。
 - 清理功能会在明确确认后运行 `git worktree remove`，仅适用于干净、未锁定且既非主工作区也非当前聊天工作区的 worktree。它会删除整个 worktree 目录（包括被忽略的文件）和 Git 注册信息，但保留分支与提交。
 - 插件通过 Codex 本机 App Server 读取未归档会话的标题和目录，用于把聊天关联到 worktree。

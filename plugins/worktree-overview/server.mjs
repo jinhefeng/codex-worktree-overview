@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { relative, isAbsolute } from 'node:path';
 import { snapshot, commitFiles, mergeEvidence, removeWorktree } from './repository.mjs';
+import { fetchRemotes, lastSuccessfulFetch } from './remotes.mjs';
 import { hostThreadId, hostProjectId, hostDirectory, currentThread, listChats } from './chats.mjs';
 import { panelHtml } from './panel.mjs';
 
@@ -33,6 +34,15 @@ const tools = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'fetch_worktree_remotes', title: 'Fetch remote branches',
+    description: 'Fetch branch updates for the open repository into remote-tracking refs only. Leave local branches, index and files unchanged.',
+    inputSchema: {
+      type: 'object', properties: { directory: directoryInput }, required: ['directory'], additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -75,7 +85,8 @@ function within(root, path) {
 
 async function load(repo, activeDir, branchRef, offset, activeThread) {
   const data = await snapshot(repo, activeDir, branchRef, offset);
-  const chatIndex = await listChats();
+  const [chatIndex, lastSuccess] = await Promise.all([listChats(), lastSuccessfulFetch(data.root)]);
+  data.lastFetch = lastSuccess;
   const longestFirst = data.worktrees.slice().sort((a, b) => b.path.length - a.path.length);
   for (const tree of data.worktrees) {
     tree.chats = [];
@@ -145,6 +156,10 @@ async function call(name, args, meta) {
       }
       throw error;
     }
+  }
+  if (name === 'fetch_worktree_remotes') {
+    if (!recent.has(args.directory)) throw new Error('请先打开仓库。');
+    return result(await fetchRemotes(args.directory));
   }
   if (name === 'read_commit_files') {
     if (!recent.get(args.directory)?.has(args.commit)) throw new Error('请先刷新仓库，再选择提交。');

@@ -12,7 +12,7 @@ let formatters = {};
 const state = {
   data: null, directory: '', branchRef: '', loading: false, editing: false, search: '',
   notice: '', error: false, manualDirectory: false, bootstrapping: false, workspacesCollapsed: true,
-  locatedTreePath: ''
+  locatedTreePath: '', fetchStatus: null
 };
 let detailSession;
 const icons = {
@@ -206,24 +206,60 @@ function selectionMarkup() {
     '<button class="btn primary" id="open-repo" type="button">打开仓库</button></div></div>';
 }
 
-function divergenceMarkup(tree) {
-  if (!tree.divergence) return '';
-  return '<span class="mono" title="相对主线的提交数">↑' + tree.divergence.ahead + ' ↓' + tree.divergence.behind + '</span>';
+function comparisonRow(target, counts, remote = false) {
+  const { ahead, behind } = counts || {};
+  const known = Number.isInteger(ahead) && Number.isInteger(behind);
+  const description = escapeHtml(known ? i18n.format('worktree.divergence', { target, ahead, behind }) : target);
+  const label = remote
+    ? i18n.text('远程') + ' <span class="mono truncate">' + escapeHtml(target) + '</span>'
+    : i18n.text('相对主线');
+  return '<div class="' + (remote ? 'tree-remote' : 'tree-divergence') + '" title="' + description + '">' +
+    '<span class="comparison-label">' + label + '</span> ' +
+    (known ? '<span class="mono comparison-count" role="img" aria-label="' + description + '">↑' + ahead + ' ↓' + behind + '</span>' :
+      '<span>—</span>') + '</div>';
+}
+
+function remoteLabel(remote) {
+  const labels = {
+    ahead: '已提交未推送', behind: '远程有更新', diverged: '双方分叉', synced: '已同步',
+    untracked: '未关联远程分支', missing: '远程分支不存在', unknown: '远程状态未知'
+  };
+  return i18n.text(labels[remote?.state] || '远程状态未知');
+}
+
+function worktreeStatus(tree, main, changeText) {
+  const remote = tree.remote;
+  const local = main && main.kind !== 'remote'
+    ? comparisonRow(main.name, tree.divergence)
+    : '<span>' + i18n.text('无本地主线') + '</span>';
+  const relation = remote?.name ? comparisonRow(remote.name, remote, true) : '';
+  return '<div class="tree-state">' +
+    '<span class="' + (tree.changes?.total ? 'dirty' : tree.changes ? 'clean' : '') + '">' + changeText + '</span>' +
+    '<span class="sync-state sync-' + escapeHtml(remote?.state) + '">' + remoteLabel(remote) + '</span></div>' +
+    '<div class="tree-comparisons">' + local + relation +
+    (remote?.inferred ? '<span>' + i18n.text('未关联远程分支，仅作比较') + '</span>' : '') + '</div>';
 }
 
 function compactWorkspace(tree) {
   const branch = tree.branch || i18n.text(tree.detached ? 'Detached HEAD' : '分支未知');
   const changes = tree.changes?.total;
   const status = changes ? i18n.format('count.changes', { count: changes }) : i18n.text(changes === 0 ? '无改动' : '状态未知');
-  return '<div class="workspace-summary" title="' + escapeHtml([tree.name, branch, status, tree.path].join(' · ')) + '">' +
-    '<span class="workspace-summary-label workspace-summary-current">' + icon('folder') + i18n.text('当前') + '</span>' +
+  const remote = tree.remote;
+  const counts = Number.isInteger(remote?.ahead) && Number.isInteger(remote?.behind)
+    ? '<span class="summary-count sync-' + escapeHtml(remote.state) + '" title="' +
+      escapeHtml(i18n.format('worktree.divergence', { ...remote, target: remote.name })) + '">' +
+      i18n.text('远程') + ' <span class="mono">↑' + remote.ahead + ' ↓' + remote.behind + '</span></span>' : '';
+  const title = [tree.name, branch, status, remote?.name, remoteLabel(remote), tree.path].filter(Boolean).join(' · ');
+  return '<div class="workspace-summary" title="' + escapeHtml(title) + '">' +
+    '<span class="workspace-summary-label workspace-summary-current">' + icon('folder') + '<span>' + i18n.text('当前') + '</span></span>' +
     '<strong class="workspace-summary-name truncate">' + escapeHtml(tree.name) + '</strong>' +
     '<span class="workspace-summary-divider" aria-hidden="true">·</span><span class="workspace-summary-branch truncate mono">' + escapeHtml(branch) + '</span>' +
-    '<span class="workspace-summary-status' + (changes ? ' dirty' : '') + '">' + status + '</span></div>';
+    '<span class="workspace-summary-status' + (changes ? ' dirty' : '') + '">' + status + '</span>' + counts + '</div>';
 }
 
 function worktreeRows(data, byHash) {
   // Keep every worktree selectable while the commit graph is filtered to one branch.
+  const main = mainline(data);
   const rows = data.worktrees.map((tree, index) => ({ tree, index }));
   return rows.map(({ tree, index }) => {
     const node = byHash.get(tree.head);
@@ -231,6 +267,8 @@ function worktreeRows(data, byHash) {
     const title = tree.branch || (tree.head ? i18n.text('Detached HEAD') + ' · ' + (node?.short || shortHash(tree.head)) : i18n.text('暂无提交'));
     const changeText = tree.changes ? (tree.changes.total ? i18n.format('count.fileChanges', { count: tree.changes.total }) : i18n.text('工作区干净')) : i18n.text('工作区不可用');
     const type = tree.active ? '当前聊天' : tree.primary ? '主工作区' : tree.locked ? '已锁定' : '';
+    const badges = (type ? '<small class="pill">' + i18n.text(type) + '</small>' : '') +
+      (selected ? '<small class="pill selected-pill">' + i18n.text('正在查看') + '</small>' : '');
     const sessions = tree.chats || [];
     const sessionTitle = sessions.map(chat => chatName(chat.name)).join(' · ');
     const sessionLabel = sessions.length
@@ -242,12 +280,12 @@ function worktreeRows(data, byHash) {
       ' aria-label="' + escapeHtml(i18n.text('点击卡片切换插件视图') + ' · ' + tree.name) + '"' +
       ' title="' + escapeHtml(tree.path + (sessionTitle ? ' · ' + sessionTitle : '')) + '">' +
       '<div class="tree-head"><span class="tree-symbol" style="--marker:' + (node?.color || colors[index % colors.length]) +
-      '">' + icon('folder') + '</span><span class="truncate">' + escapeHtml(tree.name) + '</span>' + (type ? '<small class="pill">' + type + '</small>' : '') +
-      (selected ? '<small class="pill selected-pill">' + i18n.text('正在查看') + '</small>' : '') +
+      '">' + icon('folder') + '</span><span class="truncate">' + escapeHtml(tree.name) + '</span>' +
+      (badges ? '<span class="tree-badges">' + badges + '</span>' : '') +
       '</div><div class="tree-meta mono truncate">' + escapeHtml(title) + '</div>' +
       '<div class="tree-chat" title="' + escapeHtml(sessionTitle || (data.chatsAvailable === false ? i18n.text('会话索引不可用') : i18n.text('暂无关联会话'))) + '">' + sessionLabel + '</div>' +
-      '<div class="tree-state"><span class="' + (tree.changes?.total ? 'dirty' : tree.changes ? 'clean' : '') + '">' + changeText + '</span>' +
-      divergenceMarkup(tree) + '</div><div class="tree-actions"><button class="btn" type="button" data-tree-detail="' + index + '">详情</button>' +
+      worktreeStatus(tree, main, changeText) +
+      '<div class="tree-actions"><button class="btn" type="button" data-tree-detail="' + index + '">详情</button>' +
       cleanupButton(tree, index) + '</div></article>';
   }).join('');
 }
@@ -587,6 +625,25 @@ function repositoryActivityMarkup(data) {
     rawOperations(raw.sort((a, b) => a.time - b.time)) + logRange(operations);
 }
 
+function fetchStatusMarkup(status) {
+  if (!status) return '';
+  if (status.state === 'none') return i18n.text('未配置远程仓库');
+  const parts = [];
+  if (status.state === 'fetching') parts.push('<span class="fetching">' + i18n.text('正在获取远程信息…') + '</span>');
+  if (status.state === 'failed' || status.state === 'partial') {
+    const reasons = {
+      auth: '远程认证失败', network: '无法连接远程仓库', timeout: '获取远程信息超时',
+      reload: '无法重新读取提交图', failed: '获取远程信息失败'
+    };
+    const reason = status.state === 'partial' ? '部分远程仓库获取失败' : reasons[status.reason] || reasons.failed;
+    parts.push('<span class="fetch-warning">' + i18n.text(reason) + ' · ' + i18n.text('数据可能过期') + '</span>');
+  }
+  if (status.lastSuccess) {
+    parts.push('<span>' + i18n.text('上次成功获取远程信息') + ' ' + operationTime(status.lastSuccess) + '</span>');
+  }
+  return parts.join('');
+}
+
 function render() {
   const data = state.data;
   const locateLabel = i18n.text('切换到当前聊天');
@@ -595,11 +652,12 @@ function render() {
       '"' + (state.loading ? ' disabled' : '') + '>' + icon('locate') + '<span class="label">' + locateLabel + '</span></button>'
     : '';
   const repo = data ? '<span class="repo-name mono truncate" title="' + escapeHtml(data.root) + '">' + escapeHtml(data.repo) + '</span>' : '<span>本机 Git 仓库</span>';
-  app.innerHTML = '<header class="header"><div class="title"><span class="brand">' + icon('worktree') + '</span><div class="title-text">' +
+  app.innerHTML = '<header class="header"><div class="header-row"><div class="title"><span class="brand">' + icon('worktree') + '</span><div class="title-text">' +
     '<h1>Worktree 总览</h1><div class="repo-line">' + repo + '</div></div></div>' +
     '<div class="controls">' + locate + '<button class="btn" id="choose-repo" aria-expanded="' + state.editing + '" title="仓库" aria-label="选择仓库">' +
     icon('folder') + '<span class="label">仓库</span></button><button class="btn" id="refresh" title="刷新" aria-label="刷新"' +
-    (state.loading ? ' disabled' : '') + '>' + icon('refresh') + '<span class="label">刷新</span></button></div></header>' +
+    (state.loading || state.fetchStatus?.state === 'fetching' ? ' disabled' : '') + '>' + icon('refresh') + '<span class="label">刷新</span></button></div></div>' +
+    '<div class="fetch-status" role="status">' + fetchStatusMarkup(state.fetchStatus) + '</div></header>' +
     selectionMarkup() + '<div id="notice" aria-live="polite"></div><div id="content"></div>';
   i18n.apply(app);
 
@@ -608,7 +666,7 @@ function render() {
     render();
     if (state.editing) document.querySelector('#repo-path')?.focus();
   };
-  document.querySelector('#refresh').onclick = () => refresh();
+  document.querySelector('#refresh').onclick = () => refresh({ fetchRemote: true });
   document.querySelector('#locate-current')?.addEventListener('click', () => {
     switchToCurrentChat();
   });
@@ -621,7 +679,7 @@ function render() {
         return;
       }
       state.manualDirectory = true;
-      refresh({ directory: pathInput.value, branchRef: '' });
+      refresh({ directory: pathInput.value, branchRef: '', fetchRemote: true });
     };
     document.querySelector('#open-repo').onclick = open;
     pathInput.onkeydown = event => {
@@ -1007,6 +1065,7 @@ async function switchToCurrentChat() {
   state.search = '';
   state.locatedTreePath = '';
   state.data = null;
+  state.fetchStatus = null;
   state.loading = true;
   state.error = false;
   state.notice = '';
@@ -1057,11 +1116,73 @@ async function openCommit(commit, trigger, mergeTrigger = false) {
   i18n.apply(detailBody.querySelector('#commit-files'));
 }
 
-async function refresh({
-  directory = state.directory, branchRef = state.branchRef, offset = 0,
-  locate = false, append = false
-} = {}) {
+function readOverview(directory, hostDirectory, branchRef, offset = 0) {
+  return read('read_worktree_overview', {
+    ...(directory ? { directory } : {}),
+    ...(hostDirectory ? { suggestedDirectory: hostDirectory } : {}),
+    branchRef, offset
+  });
+}
+
+function renderAfterFetch() {
+  // A user may still be typing in a filter or choosing another repository.
+  const active = document.activeElement;
+  const input = active instanceof HTMLInputElement;
+  const path = document.querySelector('#repo-path')?.value;
+  const scroll = app.querySelector('.history-scroll')?.scrollLeft;
+  render();
+  if (path !== undefined && state.editing) document.querySelector('#repo-path').value = path;
+  if (scroll) app.querySelector('.history-scroll').scrollLeft = scroll;
+  const replacement = active.id && app.querySelector('#' + active.id);
+  if (!replacement) return;
+  if (input) {
+    replacement.value = active.value;
+    replacement.setSelectionRange(active.selectionStart, active.selectionEnd);
+  }
+  replacement.focus({ preventScroll: true });
+}
+
+async function updateRemotes(request) {
+  let result;
+  try {
+    result = await read('fetch_worktree_remotes', { directory: request.root });
+    if (result.state === 'success' || result.state === 'partial') {
+      // Branch selection and pagination remain usable during the network request.
+      // If a local read wins the race, rebuild the snapshot for that view instead.
+      while (state.fetchStatus === request) {
+        if (state.loading) {
+          await foregroundRead;
+          continue;
+        }
+        const previous = state.data;
+        const data = await readOverview(request.root, seedDirectory, state.branchRef);
+        if (state.fetchStatus !== request) return;
+        if (state.loading || previous !== state.data) continue;
+        if (data.root !== request.root) throw new Error();
+        state.data = data;
+        state.branchRef = data.selectedBranch || '';
+        break;
+      }
+    }
+  } catch {
+    result = { ...result, state: 'failed', reason: result ? 'reload' : 'failed' };
+  }
+  if (state.fetchStatus !== request) return;
+  state.fetchStatus = { ...result, lastSuccess: result.lastSuccess || request.lastSuccess };
+  renderAfterFetch();
+}
+
+let foregroundRead;
+function refresh(options) {
   if (state.loading) return;
+  foregroundRead = loadView(options);
+  return foregroundRead;
+}
+
+async function loadView({
+  directory = state.directory, branchRef = state.branchRef, offset = 0,
+  locate = false, append = false, fetchRemote = false
+} = {}) {
   const hostDirectory = seedDirectory;
   const previousData = state.data;
   let located = false;
@@ -1070,12 +1191,10 @@ async function refresh({
   state.notice = '';
   render();
   try {
-    const data = await read('read_worktree_overview', {
-      ...(directory ? { directory } : {}),
-      ...(hostDirectory ? { suggestedDirectory: hostDirectory } : {}),
-      branchRef, offset
-    });
+    const data = await readOverview(directory, hostDirectory, branchRef, offset);
     if (state.data?.root !== data.root) {
+      state.fetchStatus = null;
+      fetchRemote = true;
       state.search = '';
       state.locatedTreePath = '';
       if (detailDialog.open) detailDialog.close();
@@ -1103,7 +1222,13 @@ async function refresh({
     state.loading = false;
   }
   if (locate && canUseHostContext() && seedDirectory && seedDirectory !== hostDirectory) {
-    return refresh({ locate: true, branchRef: '' });
+    return refresh({ locate: true, branchRef: '', fetchRemote: true });
+  }
+  if (fetchRemote && !state.error) {
+    state.fetchStatus = {
+      root: state.data.root, state: 'fetching', lastSuccess: state.data.lastFetch || state.fetchStatus?.lastSuccess
+    };
+    void updateRemotes(state.fetchStatus);
   }
   render();
   if (located) scrollToLocation();
@@ -1124,7 +1249,7 @@ function rememberHostContext(payload) {
   if (typeof cwd !== 'string' || !cwd || cwd.length > 4096 || cwd === seedDirectory) return;
   seedDirectory = cwd;
   if (canUseHostContext() && !state.loading && !state.bootstrapping) {
-    refresh({ locate: true });
+    refresh({ locate: true, fetchRemote: true });
   }
 }
 
@@ -1134,7 +1259,7 @@ function rpc(method, params) {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error('Codex 面板连接超时，请重新打开面板。'));
-    }, 24_000);
+    }, params?.name === 'fetch_worktree_remotes' ? 60_000 : 24_000);
     pending.set(id, { resolve, reject, timer });
     window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
   });
